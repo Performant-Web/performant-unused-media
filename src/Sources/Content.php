@@ -104,6 +104,59 @@ final class Content {
 	}
 
 	/**
+	 * The refs of this source that point at the given media (at most 20), read with the same code as batch().
+	 *
+	 * @param int[] $media_ids Media IDs.
+	 * @return array{refs: list<array<string,mixed>>, unreadable: string[]}
+	 */
+	public function recheck( array $media_ids ): array {
+		global $wpdb;
+		$media_ids = array_slice( array_values( array_unique( array_filter( array_map( 'intval', $media_ids ) ) ) ), 0, 20 );
+		$none      = array(
+			'refs'       => array(),
+			'unreadable' => array(),
+		);
+		if ( ! $media_ids ) {
+			return $none;
+		}
+		$conditions = $this->index->like_conditions( $media_ids, 'post_content' );
+		foreach ( $media_ids as $id ) {
+			foreach ( array( "\"id\":$id", "\"mediaId\":$id" ) as $text ) {
+				$conditions[] = $wpdb->prepare( 'post_content LIKE %s', '%' . $wpdb->esc_like( $text ) . '%' );
+			}
+		}
+		foreach ( array( '[gallery', '[playlist', '"ids":' ) as $text ) {
+			$conditions[] = $wpdb->prepare( 'post_content LIKE %s', '%' . $wpdb->esc_like( $text ) . '%' );
+		}
+		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				"SELECT ID, post_title, post_type, post_status, post_parent, LENGTH(post_content) AS content_length,
+				IF(LENGTH(post_content) > %d, '', post_content) AS post_content
+				FROM {$wpdb->posts} WHERE post_type <> 'attachment' AND ID > 0 AND (", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				Planner::READ_LIMIT
+			) . implode( ' OR ', $conditions ) . ') ORDER BY ID ASC' // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		);
+		$this->check_error();
+		$posts = (array) $rows;
+		$this->prime_parents( $posts );
+		$found      = array();
+		$unreadable = array();
+		foreach ( $posts as $post ) {
+			if ( (int) $post->content_length > Planner::READ_LIMIT ) {
+				$unreadable[] = $this->unreadable_label( $post );
+			} else {
+				$found[ (int) $post->ID ] = $this->scan_content( (string) $post->post_content );
+			}
+		}
+		$wanted = array_flip( $media_ids );
+		$refs   = array_filter( $this->refs( $posts, $found ), static fn( array $ref ): bool => isset( $wanted[ $ref['media_id'] ] ) );
+		return array(
+			'refs'       => array_values( $refs ),
+			'unreadable' => $unreadable,
+		);
+	}
+
+	/**
 	 * Post rows; content over the read limit is not loaded.
 	 *
 	 * @param int $after Continue after this ID.

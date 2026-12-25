@@ -106,6 +106,46 @@ final class Meta {
 	}
 
 	/**
+	 * The refs of this source that point at the given media (at most 20), read with the same code as batch().
+	 *
+	 * @param int[] $media_ids Media IDs.
+	 * @return array{refs: list<array<string,mixed>>, unreadable: string[]}
+	 */
+	public function recheck( array $media_ids ): array {
+		global $wpdb;
+		$media_ids = array_slice( array_values( array_unique( array_filter( array_map( 'intval', $media_ids ) ) ) ), 0, 20 );
+		if ( ! $media_ids ) {
+			return array(
+				'refs'       => array(),
+				'unreadable' => array(),
+			);
+		}
+		$conditions = $this->index->like_conditions( $media_ids, 'm.meta_value' );
+		$rows       = $wpdb->get_results( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				"SELECT p.ID, p.post_title, p.post_type, p.post_status, p.post_parent, m.meta_key, LENGTH(m.meta_value) AS value_length,
+				IF(LENGTH(m.meta_value) > %d, '', m.meta_value) AS meta_value
+				FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE (", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				Planner::READ_LIMIT
+			) . implode( ' OR ', $conditions ) . ') ORDER BY m.meta_id ASC' // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		);
+		$this->check_error();
+		$rows = (array) $rows;
+		$this->prime_parents( $rows );
+		$items      = array();
+		$unreadable = array();
+		foreach ( $rows as $row ) {
+			$this->read_row( $row, $row, $items, $unreadable );
+		}
+		$wanted = array_flip( $media_ids );
+		$refs   = array_filter( $this->refs( $items ), static fn( array $ref ): bool => isset( $wanted[ $ref['media_id'] ] ) );
+		return array(
+			'refs'       => array_values( $refs ),
+			'unreadable' => $unreadable,
+		);
+	}
+
+	/**
 	 * Post rows.
 	 *
 	 * @param int $after Continue after this ID.
