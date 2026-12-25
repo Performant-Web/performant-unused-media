@@ -30,6 +30,9 @@ final class Plugin {
 
 		Lifecycle::register();
 
+		( new Scan\Planner() )->register();
+		add_action( Core\Jobs::HOOK, array( Core\Jobs::class, 'run_step' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
