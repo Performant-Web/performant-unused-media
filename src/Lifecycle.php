@@ -25,12 +25,15 @@ final class Lifecycle {
 	 */
 	public static function activate(): void {
 		self::install();
+		Core\Jobs::reschedule_running( 'scan' );
 	}
 
 	/**
-	 * Deactivation hook. Deliberately empty: nothing is removed (SPEC §14).
+	 * Deactivation hook: stops the scheduled step; nothing is removed (SPEC §14).
 	 */
-	public static function deactivate(): void {}
+	public static function deactivate(): void {
+		Core\Jobs::unschedule( 'scan' );
+	}
 
 	/**
 	 * Hook the upgrade check.
