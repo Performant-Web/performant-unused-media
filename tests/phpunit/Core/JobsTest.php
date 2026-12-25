@@ -36,11 +36,19 @@ class JobsTest extends WP_UnitTestCase {
 	 */
 	private int $throw_after = 0;
 
+	/**
+	 * Runs inside the batch, before it works (a cancel arriving mid-step), or null.
+	 *
+	 * @var callable|null
+	 */
+	private $during = null;
+
 	public function set_up(): void {
 		parent::set_up();
 		$this->handled     = array();
 		$this->calls       = 0;
 		$this->throw_after = 0;
+		$this->during      = null;
 		delete_option( 'perfum_test' );
 		delete_option( 'perfum_lock_test' );
 		Jobs::unschedule( 'test' );
@@ -54,6 +62,9 @@ class JobsTest extends WP_UnitTestCase {
 				'time_limit' => $time_limit,
 				'callback'   => function ( $cursor, $args, $deadline ) {
 					++$this->calls;
+					if ( null !== $this->during ) {
+						( $this->during )();
+					}
 					$i = (int) $cursor;
 					$n = 0;
 					while ( $i < 120 && $n < 50 && microtime( true ) < $deadline ) {
@@ -134,6 +145,72 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->calls );
 		$this->assertFalse( Jobs::resume( 'test' ) );
 		$this->assertFalse( Jobs::cancel( 'test' ) );
+	}
+
+	public function test_cancel_during_a_batch_stops_after_that_batch(): void {
+		Jobs::start( 'test' );
+		// The first step start() queued is not what these tests are about.
+		Jobs::unschedule( 'test' );
+		$this->during = fn() => Jobs::cancel( 'test' );
+		Jobs::run_step( 'test' );
+		$s            = Jobs::status( 'test' );
+		$this->assertSame( 'cancelled', $s['state'] );
+		$this->assertSame( 50, $s['cursor'] );
+		$this->assertSame( 50, $s['done'] );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+	}
+
+	public function test_cancel_then_throw_is_cancelled_not_failed(): void {
+		Jobs::start( 'test' );
+		// The first step start() queued is not what these tests are about.
+		Jobs::unschedule( 'test' );
+		$this->during      = fn() => Jobs::cancel( 'test' );
+		$this->throw_after = 10;
+		Jobs::run_step( 'test' );
+		$s = Jobs::status( 'test' );
+		$this->assertSame( 'cancelled', $s['state'] );
+		$this->assertSame( '', $s['error'] );
+		$this->assertNull( $s['cursor'] );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+	}
+
+	public function test_cancel_written_by_another_request_is_honoured(): void {
+		Jobs::start( 'test' );
+		// The first step start() queued is not what these tests are about.
+		Jobs::unschedule( 'test' );
+		$this->during = function () {
+			global $wpdb;
+			// This request's option cache still holds the state read before the batch.
+			$state          = get_option( 'perfum_test' );
+			$state['state'] = 'cancelling';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Another request's write, bypassing this request's cache.
+			$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $state ) ), array( 'option_name' => 'perfum_test' ) );
+		};
+		Jobs::run_step( 'test' );
+		$this->assertSame( 'cancelled', Jobs::status( 'test' )['state'] );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+	}
+
+	public function test_unschedule_removes_a_scheduled_step(): void {
+		Jobs::start( 'test' );
+		$this->assertNotFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+		Jobs::unschedule( 'test' );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+	}
+
+	public function test_reschedule_running_schedules_only_a_running_job(): void {
+		Jobs::reschedule_running( 'test' );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+
+		Jobs::start( 'test' );
+		Jobs::unschedule( 'test' );
+		Jobs::reschedule_running( 'test' );
+		$this->assertNotFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
+
+		Jobs::unschedule( 'test' );
+		Jobs::cancel( 'test' );
+		Jobs::reschedule_running( 'test' );
+		$this->assertFalse( wp_next_scheduled( Jobs::HOOK, array( 'test' ) ) );
 	}
 
 	public function test_second_start_is_refused(): void {

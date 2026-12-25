@@ -202,9 +202,7 @@ final class Jobs {
 				$state['data']
 			);
 		} catch ( Throwable $e ) {
-			$state['state'] = 'failed';
-			$state['error'] = $e->getMessage();
-			self::save( $name, $state );
+			self::stop_after_error( $name, $state, $e->getMessage() );
 			return;
 		}
 		$finished        = ! empty( $result['finished'] );
@@ -212,11 +210,46 @@ final class Jobs {
 		$state['done']  += (int) ( $result['done'] ?? 0 );
 		$state['total']  = (int) ( $result['total'] ?? $state['total'] );
 		$state['data']   = $result['data'] ?? $state['data'];
-		$state['state']  = $finished ? 'done' : 'running';
+		if ( self::cancel_requested( $name ) ) {
+			// Keep the batch that finished; the owner asked to stop, so nothing more is scheduled.
+			$state['state'] = 'cancelled';
+			self::save( $name, $state );
+			return;
+		}
+		$state['state'] = $finished ? 'done' : 'running';
 		self::save( $name, $state );
 		if ( ! $finished ) {
 			self::schedule( $name );
 		}
+	}
+
+	/**
+	 * A batch threw: a cancel that arrived during it wins over the failure.
+	 *
+	 * @param string              $name    Job name.
+	 * @param array<string,mixed> $state   State as it was before the batch.
+	 * @param string              $message The exception's message.
+	 */
+	private static function stop_after_error( string $name, array $state, string $message ): void {
+		if ( self::cancel_requested( $name ) ) {
+			// A failed state would offer "Resume" for a scan the owner cancelled.
+			$state['state'] = 'cancelled';
+		} else {
+			$state['state'] = 'failed';
+			$state['error'] = $message;
+		}
+		self::save( $name, $state );
+	}
+
+	/**
+	 * Whether a cancel was stored while the batch ran. Reads the database, not this request's
+	 * option cache: another request may have written the cancel after this one loaded the state.
+	 *
+	 * @param string $name Job name.
+	 */
+	private static function cancel_requested( string $name ): bool {
+		wp_cache_delete( 'perfum_' . $name, 'options' );
+		return 'cancelling' === self::load( $name )['state'];
 	}
 
 	/**
