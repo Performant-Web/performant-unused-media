@@ -34,6 +34,7 @@ if ( ! Performant\UnusedMedia\Requirements::are_met( PHP_VERSION, get_bloginfo( 
 
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\UnusedMedia\Autoloader::register( __DIR__ . '/src' );
+require_once __DIR__ . '/src/functions.php';
 
 register_activation_hook( PERFUM_FILE, array( 'Performant\\UnusedMedia\\Lifecycle', 'activate' ) );
 register_deactivation_hook( PERFUM_FILE, array( 'Performant\\UnusedMedia\\Lifecycle', 'deactivate' ) );
