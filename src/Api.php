@@ -1,0 +1,329 @@
+<?php
+/**
+ * REST routes for the scan and the list (SPEC §9 component 13, F1, F7).
+ *
+ * @package Performant\UnusedMedia
+ */
+
+namespace Performant\UnusedMedia;
+
+use Performant\UnusedMedia\Core\Jobs;
+use Performant\UnusedMedia\Results\Store;
+use Performant\UnusedMedia\Scan\Planner;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Every route needs manage_options; cookie requests also need the wp_rest nonce (core enforces it).
+ */
+final class Api {
+
+	public const NAMESPACE = 'performant-unused-media/v1';
+	public const PER_PAGE  = 50;
+
+	/**
+	 * The scan job.
+	 *
+	 * @var Planner
+	 */
+	private Planner $planner;
+
+	/**
+	 * Set the planner.
+	 *
+	 * @param Planner $planner Scan job.
+	 */
+	public function __construct( Planner $planner ) {
+		$this->planner = $planner;
+	}
+
+	/**
+	 * Hook the routes.
+	 */
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'routes' ) );
+	}
+
+	/**
+	 * Register the routes.
+	 */
+	public function routes(): void {
+		$can = array( $this, 'can_manage' );
+		foreach ( array(
+			'scan'        => 'start',
+			'scan/cancel' => 'cancel',
+			'scan/resume' => 'resume',
+		) as $path => $method ) {
+			register_rest_route(
+				self::NAMESPACE,
+				'/' . $path,
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, $method ),
+					'permission_callback' => $can,
+				)
+			);
+		}
+		register_rest_route(
+			self::NAMESPACE,
+			'/status',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'status' ),
+				'permission_callback' => $can,
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/items',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'items' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'state'   => array(
+						'type'    => 'string',
+						'enum'    => array( 'all', 'used', 'unused', 'cant_tell' ),
+						'default' => 'all',
+					),
+					'orderby' => array(
+						'type'    => 'string',
+						'enum'    => array( 'size', 'id' ),
+						'default' => 'size',
+					),
+					'order'   => array(
+						'type'    => 'string',
+						'enum'    => array( 'asc', 'desc' ),
+						'default' => 'desc',
+					),
+					'page'    => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+						'default' => 1,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Permission check for every route.
+	 */
+	public function can_manage(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * POST /scan.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function start() {
+		$missing = Lifecycle::verify();
+		if ( $missing ) {
+			return new WP_Error(
+				'perfum_tables_missing',
+				/* translators: %s: table names */
+				sprintf( __( 'Database tables are missing: %s. Deactivate and activate the plugin to create them.', 'performant-unused-media' ), implode( ', ', $missing ) ),
+				array( 'status' => 500 )
+			);
+		}
+		$started = $this->planner->start();
+		if ( is_wp_error( $started ) ) {
+			$started->add_data( array( 'status' => 409 ) );
+			return $started;
+		}
+		return $this->accepted();
+	}
+
+	/**
+	 * POST /scan/cancel.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function cancel() {
+		if ( ! $this->planner->cancel() ) {
+			return new WP_Error( 'perfum_not_running', __( 'No scan is running.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		return $this->accepted();
+	}
+
+	/**
+	 * POST /scan/resume.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function resume() {
+		if ( ! $this->planner->resume() ) {
+			return new WP_Error( 'perfum_not_failed', __( 'The last scan did not fail, so there is nothing to resume.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		return $this->accepted();
+	}
+
+	/**
+	 * GET /status.
+	 */
+	public function status(): WP_REST_Response {
+		return new WP_REST_Response( $this->planner->status(), 200 );
+	}
+
+	/**
+	 * GET /items.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function items( WP_REST_Request $request ): WP_REST_Response {
+		$last  = $this->planner->last();
+		$empty = array(
+			'all'       => 0,
+			'used'      => 0,
+			'unused'    => 0,
+			'cant_tell' => 0,
+		);
+		$body  = array(
+			'scan'         => null,
+			'counts'       => $empty,
+			'unused_bytes' => 0,
+			'items'        => array(),
+			'total'        => 0,
+			'pages'        => 0,
+		);
+		if ( ! $last ) {
+			return new WP_REST_Response( $body, 200 );
+		}
+		$scan_id = (int) $last['id'];
+		$store   = new Store();
+		$state   = (string) $request['state'];
+		$counts  = $store->counts( $scan_id );
+		$total   = (int) $counts[ $state ];
+		$rows    = $store->page( $scan_id, 'all' === $state ? null : $state, 'id' === $request['orderby'] ? 'media_id' : 'size', (string) $request['order'], (int) $request['page'], self::PER_PAGE );
+		$places  = $store->places( $scan_id, array_column( $rows, 'media_id' ) );
+		$this->prime( $rows, $places );
+
+		$body['scan']         = array(
+			'id'       => $scan_id,
+			'finished' => (int) ( $last['finished'] ?? 0 ),
+		);
+		$body['counts']       = $counts;
+		$body['unused_bytes'] = $store->unused_bytes( $scan_id );
+		$body['total']        = $total;
+		$body['pages']        = (int) ceil( $total / self::PER_PAGE );
+		foreach ( $rows as $row ) {
+			$body['items'][] = self::format_item( $row, $places[ $row['media_id'] ] ?? array() );
+		}
+		return new WP_REST_Response( $body, 200 );
+	}
+
+	/**
+	 * What the list shows for one results row.
+	 *
+	 * @param array<string,mixed>            $row    Store row.
+	 * @param array<int,array<string,mixed>> $places Store places for this file.
+	 * @return array<string,mixed>
+	 */
+	public static function format_item( array $row, array $places ): array {
+		$id   = (int) $row['media_id'];
+		$file = (string) get_post_meta( $id, '_wp_attached_file', true );
+		$out  = array();
+		foreach ( $places as $place ) {
+			$out[] = array(
+				'type'      => (string) $place['type'],
+				'label'     => (string) $place['label'],
+				'edit_link' => self::edit_link( (string) $place['type'], (int) $place['source_id'] ),
+			);
+		}
+		return array(
+			'id'           => $id,
+			'title'        => wp_strip_all_tags( get_the_title( $id ) ),
+			'file'         => wp_basename( $file ),
+			'mime'         => (string) get_post_mime_type( $id ),
+			'size'         => (int) $row['size'],
+			'state'        => (string) $row['state'],
+			'cause'        => (string) $row['cause'],
+			'cause_text'   => self::cause_text( (string) $row['cause'] ),
+			'places'       => $out,
+			'places_count' => (int) $row['evidence_count'],
+		);
+	}
+
+	/**
+	 * The link to edit the place, or null.
+	 *
+	 * @param string $type      Place type.
+	 * @param int    $source_id Post or term ID.
+	 */
+	private static function edit_link( string $type, int $source_id ): ?string {
+		switch ( $type ) {
+			case 'content':
+			case 'featured':
+			case 'meta':
+			case 'attached':
+			case 'woo_gallery':
+			case 'woo_variation':
+				$link = $source_id ? get_edit_post_link( $source_id, 'raw' ) : '';
+				return $link ? $link : null;
+			case 'woo_category':
+				$link = $source_id ? get_edit_term_link( $source_id, 'product_cat' ) : '';
+				return is_string( $link ) && $link ? $link : null;
+			case 'widget':
+				return admin_url( 'widgets.php' );
+			case 'theme_mod':
+			case 'site_icon':
+			case 'custom_logo':
+				return admin_url( 'customize.php' );
+		}
+		return null;
+	}
+
+	/**
+	 * Plain-words reason a file is kept, for a cause code ('' when none).
+	 *
+	 * @param string $cause Cause code.
+	 */
+	private static function cause_text( string $cause ): string {
+		$last = Jobs::data( Planner::JOB )['last'] ?? array();
+		switch ( $cause ) {
+			case 'incomplete':
+				return __( 'Not checked yet: the scan did not finish.', 'performant-unused-media' );
+			case 'missing_file':
+				return __( 'The file is not on this server (offloaded media?), so it is kept.', 'performant-unused-media' );
+			case 'builder':
+				/* translators: %s: page builder names */
+				return sprintf( __( 'An untested page builder is active (%s), so files not found in use are kept.', 'performant-unused-media' ), implode( ', ', (array) ( $last['builders'] ?? array() ) ) );
+			case 'unreadable':
+				$n = (int) ( $last['unreadable_count'] ?? 0 );
+				/* translators: %d: number of values */
+				return sprintf( _n( '%d value could not be read, so files not found in use are kept.', '%d values could not be read, so files not found in use are kept.', $n, 'performant-unused-media' ), $n );
+		}
+		return '';
+	}
+
+	/**
+	 * Load the page's posts and meta in bulk.
+	 *
+	 * @param array<int,array<string,mixed>>            $rows   Rows.
+	 * @param array<int,array<int,array<string,mixed>>> $places Places by media ID.
+	 */
+	private function prime( array $rows, array $places ): void {
+		$ids = array_column( $rows, 'media_id' );
+		foreach ( $places as $list ) {
+			foreach ( $list as $place ) {
+				if ( $place['source_id'] > 0 && ! in_array( $place['type'], array( 'woo_category' ), true ) ) {
+					$ids[] = $place['source_id'];
+				}
+			}
+		}
+		if ( $ids ) {
+			_prime_post_caches( array_values( array_unique( array_map( 'intval', $ids ) ) ) );
+		}
+	}
+
+	/**
+	 * 202 with the status body.
+	 */
+	private function accepted(): WP_REST_Response {
+		return new WP_REST_Response( $this->planner->status(), 202 );
+	}
+}

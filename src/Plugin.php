@@ -30,7 +30,9 @@ final class Plugin {
 
 		Lifecycle::register();
 
-		( new Scan\Planner() )->register();
+		$planner = new Scan\Planner();
+		$planner->register();
+		( new Api( $planner ) )->register();
 		add_action( Core\Jobs::HOOK, array( Core\Jobs::class, 'run_step' ) );
 
 		/**

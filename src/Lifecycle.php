@@ -121,17 +121,16 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Short names of missing tables. One query per table; never call on a front-end request.
+	 * Short names of missing tables. One query; never call on a front-end request.
 	 *
 	 * @return string[]
 	 */
 	public static function verify(): array {
 		global $wpdb;
+		$found   = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( self::table( '' ) ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$missing = array();
 		foreach ( self::TABLES as $short ) {
-			$name  = self::table( $short );
-			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $name ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			if ( $found !== $name ) {
+			if ( ! in_array( self::table( $short ), $found, true ) ) {
 				$missing[] = $short;
 			}
 		}
