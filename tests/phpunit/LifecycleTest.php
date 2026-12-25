@@ -1,0 +1,128 @@
+<?php
+/**
+ * Lifecycle: tables, verification, upgrade, deactivation (SPEC §14).
+ *
+ * @package Performant\UnusedMedia
+ */
+
+namespace Performant\UnusedMedia\Tests;
+
+use Performant\UnusedMedia\Lifecycle;
+use WP_UnitTestCase;
+
+/**
+ * Covers Lifecycle. Uses real tables: the suite's temporary-table filter is removed.
+ */
+class LifecycleTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->drop_all();
+		delete_option( Lifecycle::VERSION_OPTION );
+		delete_option( Lifecycle::ERROR_OPTION );
+	}
+
+	public function tear_down() {
+		$this->drop_all();
+		parent::tear_down();
+	}
+
+	private function drop_all(): void {
+		global $wpdb;
+		foreach ( Lifecycle::TABLES as $short ) {
+			$wpdb->query( 'DROP TABLE IF EXISTS ' . Lifecycle::table( $short ) ); // phpcs:ignore WordPress.DB
+		}
+	}
+
+	private function columns( string $short ): array {
+		global $wpdb;
+		return $wpdb->get_col( 'SHOW COLUMNS FROM ' . Lifecycle::table( $short ) ); // phpcs:ignore WordPress.DB
+	}
+
+	private function keys( string $short ): array {
+		global $wpdb;
+		return array_values( array_unique( $wpdb->get_col( 'SHOW INDEX FROM ' . Lifecycle::table( $short ), 2 ) ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_activate_creates_tables_columns_and_keys() {
+		Lifecycle::activate();
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( array( 'scan_id', 'media_id', 'state', 'size', 'cause', 'evidence_count' ), $this->columns( 'results' ) );
+		$this->assertSame( array( 'PRIMARY', 'state' ), $this->keys( 'results' ) );
+		$this->assertSame( array( 'id', 'scan_id', 'media_id', 'source_type', 'source_id', 'label' ), $this->columns( 'evidence' ) );
+		$this->assertSame( array( 'PRIMARY', 'media' ), $this->keys( 'evidence' ) );
+		$this->assertSame( array( 'id', 'media_id', 'file_name', 'size', 'held_at', 'deleted_at', 'user_id' ), $this->columns( 'deleted' ) );
+		$this->assertSame( array( 'PRIMARY', 'deleted_at' ), $this->keys( 'deleted' ) );
+		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertArrayNotHasKey( Lifecycle::VERSION_OPTION, wp_load_alloptions( true ) );
+	}
+
+	public function test_install_is_idempotent() {
+		Lifecycle::install();
+		Lifecycle::install();
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( array( 'PRIMARY', 'media' ), $this->keys( 'evidence' ) );
+	}
+
+	public function test_maybe_upgrade_recreates_a_dropped_table() {
+		global $wpdb;
+		Lifecycle::install();
+		$wpdb->query( 'DROP TABLE ' . Lifecycle::table( 'deleted' ) ); // phpcs:ignore WordPress.DB
+		update_option( Lifecycle::ERROR_OPTION, array( 'deleted' ) );
+		$this->assertSame( array( 'deleted' ), Lifecycle::verify() );
+		delete_option( Lifecycle::VERSION_OPTION );
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertFalse( get_option( Lifecycle::ERROR_OPTION ) );
+	}
+
+	public function test_failed_create_is_recorded_not_thrown() {
+		$filter = static function ( $query ) {
+			return str_contains( $query, 'CREATE TABLE' ) && str_contains( $query, 'perfum_evidence' ) ? '' : $query;
+		};
+		add_filter( 'query', $filter );
+		Lifecycle::install();
+		remove_filter( 'query', $filter );
+		$this->assertSame( array( 'evidence' ), get_option( Lifecycle::ERROR_OPTION ) );
+	}
+
+	public function test_deactivate_keeps_everything() {
+		Lifecycle::activate();
+		$id = self::factory()->attachment->create();
+		add_post_meta( $id, '_perfum_held', '1' );
+		Lifecycle::deactivate();
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '1', get_post_meta( $id, '_perfum_held', true ) );
+	}
+
+	public function test_subsite_activation_is_per_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		global $wpdb;
+		$blog = self::factory()->blog->create();
+		switch_to_blog( $blog );
+		Lifecycle::activate();
+		$this->assertSame( $wpdb->base_prefix . $blog . '_perfum_results', Lifecycle::table( 'results' ) );
+		$this->assertSame( array(), Lifecycle::verify() );
+		restore_current_blog();
+		$this->assertSame( array( 'results', 'evidence', 'deleted' ), Lifecycle::verify() );
+		switch_to_blog( $blog );
+		$this->drop_all();
+		restore_current_blog();
+	}
+
+	public function test_stored_registry() {
+		$this->assertSame(
+			array(
+				'options' => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error' ),
+				'tables'  => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+				'meta'    => array( '_perfum_held' ),
+			),
+			Lifecycle::stored()
+		);
+	}
+}
