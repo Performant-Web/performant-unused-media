@@ -257,4 +257,46 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertSame( 50, count( $res->get_data()['items'] ) );
 		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
 	}
+
+	public function test_perfum_is_used_reads_the_last_scan() {
+		$this->assertNull( perfum_is_used( 1 ) );
+		$store = new Store();
+		$store->insert_rows(
+			7,
+			array(
+				array(
+					'media_id' => 1,
+					'size'     => 1,
+				),
+				array(
+					'media_id' => 2,
+					'size'     => 1,
+				),
+				array(
+					'media_id' => 3,
+					'size'     => 1,
+				),
+			)
+		);
+		$store->set_states(
+			7,
+			array(
+				1 => array(
+					'state' => 'used',
+					'cause' => '',
+				),
+				2 => array(
+					'state' => 'unused',
+					'cause' => '',
+				),
+			)
+		);
+		$data         = Jobs::data( 'scan' );
+		$data['last'] = array( 'id' => 7 );
+		Jobs::set_data( 'scan', $data );
+		$this->assertTrue( perfum_is_used( 1 ) );
+		$this->assertFalse( perfum_is_used( 2 ) );
+		$this->assertNull( perfum_is_used( 3 ) );
+		$this->assertNull( perfum_is_used( 99 ) );
+	}
 }

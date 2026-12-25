@@ -40,6 +40,22 @@ final class Api {
 	}
 
 	/**
+	 * Whether the last finished scan found a file in use; reads the saved result, never scans.
+	 *
+	 * @param int $attachment_id Media ID.
+	 * @return bool|null True used, false unused, null for "Can't tell", a file not in the scan, or no scan.
+	 */
+	public static function is_used( int $attachment_id ): ?bool {
+		$last = ( new Planner() )->last();
+		if ( ! $last || $attachment_id <= 0 ) {
+			return null;
+		}
+		$row   = ( new Store() )->get( (int) $last['id'], $attachment_id );
+		$state = $row['state'] ?? '';
+		return 'used' === $state ? true : ( 'unused' === $state ? false : null );
+	}
+
+	/**
 	 * Hook the routes.
 	 */
 	public function register(): void {
