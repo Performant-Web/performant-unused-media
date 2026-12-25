@@ -241,7 +241,7 @@ final class Content {
 	 * @param string $content Post content.
 	 * @return int[]
 	 */
-	private function class_ids( string $content ): array {
+	public function class_ids( string $content ): array {
 		preg_match_all( '/wp-image-(\d+)/', $content, $m );
 		return array_map( 'intval', $m[1] );
 	}
@@ -275,7 +275,7 @@ final class Content {
 	 * @param string $content Post content.
 	 * @return string[]
 	 */
-	private function paths( string $content ): array {
+	public function paths( string $content ): array {
 		$content = str_replace( '\\/', '/', $content );
 		if ( '' === $this->uploads['path'] || ! str_contains( $content, $this->uploads['path'] . '/' ) ) {
 			return array();
@@ -301,6 +301,18 @@ final class Content {
 	 * @phpstan-param Row $post
 	 */
 	private function label( object $post ): string {
+		return implode( '', self::title_and_state( $post ) );
+	}
+
+	/**
+	 * The title to show and the state suffix (draft, in trash, revision...), shared with Sources\Meta.
+	 *
+	 * @param object $post Post row.
+	 * @return array{0:string,1:string}
+	 *
+	 * @phpstan-param object{post_title:string,post_type:string,post_status:string,post_parent:string} $post
+	 */
+	public static function title_and_state( object $post ): array {
 		$title = $post->post_title;
 		if ( 'revision' === $post->post_type ) {
 			$parent = $post->post_parent ? get_post( (int) $post->post_parent ) : null;
@@ -316,7 +328,7 @@ final class Content {
 			);
 			$suffix   = $suffixes[ $post->post_status ] ?? '';
 		}
-		return ( '' === trim( (string) $title ) ? __( '(no title)', 'performant-unused-media' ) : (string) $title ) . $suffix;
+		return array( '' === trim( (string) $title ) ? __( '(no title)', 'performant-unused-media' ) : (string) $title, $suffix );
 	}
 
 	/**
