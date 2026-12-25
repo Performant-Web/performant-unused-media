@@ -236,6 +236,21 @@ final class Planner {
 	}
 
 	/**
+	 * The source classes in scan order (for re-checking a few files), only those that exist.
+	 *
+	 * @return string[]
+	 */
+	public function source_classes(): array {
+		$out = array();
+		foreach ( $this->phases() as $name ) {
+			if ( isset( $this->phase_map[ $name ] ) && 'classify' !== $name ) {
+				$out[ $name ] = $this->phase_map[ $name ];
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Active phases in order: purge, index, sources that exist, retire.
 	 *
 	 * @return string[]

@@ -225,6 +225,70 @@ final class Index {
 	}
 
 	/**
+	 * Path stems (no extension) of the original and every size, e.g. 2024/05/photo for photo-scaled.jpg.
+	 *
+	 * @param int $id Media ID.
+	 * @return string[]
+	 */
+	public function stems( int $id ): array {
+		$file = (string) get_post_meta( $id, '_wp_attached_file', true );
+		if ( '' === $file ) {
+			return array();
+		}
+		$dir   = dirname( $file );
+		$dir   = '.' === $dir ? '' : $dir . '/';
+		$names = array( pathinfo( $file, PATHINFO_FILENAME ) );
+		$meta  = wp_get_attachment_metadata( $id );
+		foreach ( is_array( $meta ) && is_array( $meta['sizes'] ?? null ) ? $meta['sizes'] : array() as $size ) {
+			if ( ! empty( $size['file'] ) ) {
+				$names[] = pathinfo( (string) $size['file'], PATHINFO_FILENAME );
+			}
+		}
+		$stems = array();
+		foreach ( $names as $name ) {
+			$stems[] = $dir . $name;
+			$stems[] = $dir . (string) preg_replace( '/-(scaled|rotated)$/', '', $name );
+		}
+		return array_values( array_unique( $stems ) );
+	}
+
+	/**
+	 * SQL conditions on a column that match every value that could mention these files by ID, class or path.
+	 *
+	 * @param int[]  $ids    Media IDs.
+	 * @param string $column Trusted column name, e.g. meta_value.
+	 * @return string[]
+	 */
+	public function like_conditions( array $ids, string $column ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( $ids as $id ) {
+			$out[] = $wpdb->prepare( "$column = %s", (string) $id ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			foreach ( array( ":$id;", ":\"$id\"", "\":$id", "\": $id", "\":\"$id\"", ",$id", "wp-image-$id" ) as $text ) {
+				$out[] = $this->like( $column, '%' . $wpdb->esc_like( $text ) . '%' );
+			}
+			$out[] = $this->like( $column, $wpdb->esc_like( "$id," ) . '%' );
+			foreach ( $this->stems( $id ) as $stem ) {
+				foreach ( array( $stem, str_replace( '/', '\\/', $stem ) ) as $form ) {
+					$out[] = $this->like( $column, '%' . $wpdb->esc_like( $form ) . '%' );
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * One prepared LIKE condition.
+	 *
+	 * @param string $column  Trusted column name.
+	 * @param string $pattern Escaped pattern.
+	 */
+	private function like( string $column, string $pattern ): string {
+		global $wpdb;
+		return $wpdb->prepare( "$column LIKE %s", $pattern ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
 	 * Throw the database's error, so the job runner can report the cause.
 	 *
 	 * @throws RuntimeException When the last query failed.
