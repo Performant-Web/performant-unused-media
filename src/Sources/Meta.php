@@ -196,7 +196,7 @@ final class Meta {
 			$unreadable[] = sprintf( __( 'Custom field %1$s of “%2$s” (ID %3$d) is over 2 MB', 'performant-unused-media' ), $key, $post->post_title, (int) $post->ID );
 			return;
 		}
-		if ( ! $this->collect( (string) $row->meta_value, $found ) ) {
+		if ( ! $this->read_value( (string) $row->meta_value, $found ) ) {
 			/* translators: 1: custom field name, 2: post title, 3: post ID */
 			$unreadable[] = sprintf( __( 'Custom field %1$s of “%2$s” (ID %3$d) could not be read', 'performant-unused-media' ), $key, $post->post_title, (int) $post->ID );
 			return;
@@ -219,7 +219,7 @@ final class Meta {
 	 * @phpstan-param Found $found
 	 * @return bool False when the value looks structured but cannot be decoded.
 	 */
-	private function collect( string $value, array &$found ): bool {
+	public function read_value( string $value, array &$found ): bool {
 		if ( is_serialized( $value ) ) {
 			$data = @unserialize( $value, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors,WordPress.PHP.DiscouragedPHPFunctions
 			if ( false === $data && 'b:0;' !== trim( $value ) ) {
