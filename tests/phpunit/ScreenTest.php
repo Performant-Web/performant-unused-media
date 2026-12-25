@@ -1,0 +1,262 @@
+<?php
+/**
+ * Admin\Screen: the states, the list and the script.
+ *
+ * @package Performant\UnusedMedia
+ */
+
+namespace Performant\UnusedMedia\Tests;
+
+use Performant\UnusedMedia\Admin\Screen;
+use Performant\UnusedMedia\Core\Jobs;
+use Performant\UnusedMedia\Lifecycle;
+use Performant\UnusedMedia\Results\Store;
+use Performant\UnusedMedia\Scan\Planner;
+use WP_UnitTestCase;
+
+/**
+ * Renders the page callback with output buffering, as an administrator.
+ */
+class ScreenTest extends WP_UnitTestCase {
+
+	private const PAGE = 'media_page_performant-unused-media';
+
+	/**
+	 * Screen under test.
+	 *
+	 * @var Screen
+	 */
+	private $screen;
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		if ( Lifecycle::verify() ) {
+			Lifecycle::install();
+		}
+		global $wpdb;
+		foreach ( Lifecycle::TABLES as $short ) {
+			$wpdb->query( 'DELETE FROM ' . Lifecycle::table( $short ) ); // phpcs:ignore WordPress.DB
+		}
+		delete_option( 'perfum_scan' );
+		delete_option( Lifecycle::ERROR_OPTION );
+		$planner = new Planner( array() );
+		$planner->register();
+		$this->screen = new Screen( $planner );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( self::PAGE );
+	}
+
+	public function tear_down() {
+		delete_option( 'perfum_scan' );
+		delete_option( Lifecycle::ERROR_OPTION );
+		unset( $_GET['tab'] );
+		parent::tear_down();
+	}
+
+	private function html(): string {
+		ob_start();
+		try {
+			$this->screen->render();
+			return (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	/**
+	 * Write a finished scan with the given rows: [ state, size, cause, places ].
+	 *
+	 * @param array<int,array<int,mixed>> $files Files.
+	 * @param array<string,mixed>         $extra Overrides for the last-scan summary.
+	 * @return int[] Attachment IDs.
+	 */
+	private function finished_scan( array $files, array $extra = array() ): array {
+		$store = new Store();
+		$rows  = array();
+		$ids   = array();
+		foreach ( $files as $i => $f ) {
+			$id     = self::factory()->attachment->create( array( 'post_title' => $f[3] ?? "File $i" ) );
+			$ids[]  = $id;
+			$rows[] = array(
+				'media_id' => $id,
+				'size'     => $f[1],
+			);
+		}
+		$store->insert_rows( 1, $rows );
+		$states = array();
+		foreach ( $files as $i => $f ) {
+			$states[ $ids[ $i ] ] = array(
+				'state' => $f[0],
+				'cause' => $f[2] ?? '',
+			);
+		}
+		$store->set_states( 1, $states );
+		$counts = $store->counts( 1 );
+		update_option(
+			'perfum_scan',
+			array(
+				'state' => 'done',
+				'data'  => array(
+					'last' => array_merge(
+						array(
+							'id'               => 1,
+							'finished'         => time(),
+							'counts'           => $counts,
+							'sources'          => array( 'post content', 'post meta' ),
+							'unreadable'       => array(),
+							'unreadable_count' => 0,
+							'builders'         => array(),
+						),
+						$extra
+					),
+				),
+			),
+			false
+		);
+		return $ids;
+	}
+
+	public function test_submenu_under_media_needs_manage_options() {
+		$this->screen->menu();
+		$this->assertNotEmpty( menu_page_url( Screen::SLUG, false ) );
+		global $submenu;
+		$found = array_filter(
+			$submenu['upload.php'],
+			static fn( $item ) => Screen::SLUG === $item[2]
+		);
+		$this->assertSame( 'manage_options', array_values( $found )[0][1] );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->expectException( \WPDieException::class );
+		$this->html();
+	}
+
+	public function test_state_1_missing_tables() {
+		update_option( Lifecycle::ERROR_OPTION, 'results' );
+		$html = $this->html();
+		$this->assertStringContainsString( 'could not create its database tables', $html );
+		$this->assertStringNotContainsString( 'data-perfum-action="/scan"', $html );
+	}
+
+	public function test_state_2_running() {
+		$p = new Planner( array() );
+		$p->start();
+		$html = $this->html();
+		$this->assertStringContainsString( '<progress', $html );
+		$this->assertStringContainsString( 'Step ', $html );
+		$this->assertStringContainsString( 'data-perfum-action="/scan/cancel"', $html );
+		$this->assertStringContainsString( 'data-polling="1"', $html );
+		Jobs::unschedule( 'scan' );
+	}
+
+	public function test_state_3_failed() {
+		update_option(
+			'perfum_scan',
+			array(
+				'state' => 'failed',
+				'error' => 'Out of memory',
+			),
+			false
+		);
+		$html = $this->html();
+		$this->assertStringContainsString( 'Out of memory', $html );
+		$this->assertStringContainsString( 'data-perfum-action="/scan/resume"', $html );
+		$this->assertStringContainsString( 'Scan again', $html );
+	}
+
+	public function test_state_4_no_scan() {
+		$html = $this->html();
+		$this->assertStringContainsString( 'No scan yet', $html );
+		$this->assertStringContainsString( 'data-perfum-action="/scan"', $html );
+	}
+
+	public function test_state_5_no_media() {
+		$this->finished_scan( array() );
+		$this->assertStringContainsString( 'No media files.', $this->html() );
+	}
+
+	public function test_state_6_finished_with_tabs_and_unused_size() {
+		$this->finished_scan(
+			array(
+				array( 'used', 1000 ),
+				array( 'unused', 2048 ),
+				array( 'unused', 4096 ),
+				array( 'cant_tell', 500, 'incomplete' ),
+			)
+		);
+		$html = $this->html();
+		$this->assertStringContainsString( 'Last scan:', $html );
+		$this->assertStringContainsString( 'All <span class="count">(4)</span>', $html );
+		$this->assertStringContainsString( 'Used <span class="count">(1)</span>', $html );
+		$this->assertStringContainsString( 'Unused <span class="count">(2)</span>', $html );
+		$this->assertStringContainsString( 'Can&#039;t tell <span class="count">(1)</span>', $html );
+		$this->assertStringContainsString( 'Show the Can', $html );
+		$_GET['tab'] = 'unused';
+		$this->assertStringContainsString( 'Unused files use ' . size_format( 6144 ), $this->html() );
+	}
+
+	public function test_cancelled_scan_shows_previous_results() {
+		$this->finished_scan( array( array( 'used', 10 ) ) );
+		$data          = get_option( 'perfum_scan' );
+		$data['state'] = 'cancelled';
+		update_option( 'perfum_scan', $data, false );
+		$this->assertStringContainsString( 'The last scan was cancelled', $this->html() );
+	}
+
+	public function test_places_are_capped_and_titles_escaped() {
+		$ids   = $this->finished_scan( array( array( 'used', 10, '', '<script>alert(1)</script>' ) ) );
+		$store = new Store();
+		$refs  = array();
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$refs[] = array(
+				'media_id'  => $ids[0],
+				'type'      => 'widget',
+				'source_id' => 0,
+				'label'     => "Place $i",
+			);
+		}
+		$store->add_evidence( 1, $refs );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Place 20', $html );
+		$this->assertStringNotContainsString( 'Place 21', $html );
+		$this->assertStringContainsString( 'and 5 more', $html );
+		$this->assertStringNotContainsString( '<script>alert', $html );
+	}
+
+	public function test_script_only_on_our_page() {
+		$this->screen->menu();
+		wp_register_script( 'wp-api-fetch', '', array(), '1', true );
+		wp_register_script( 'wp-a11y', '', array(), '1', true );
+		$this->screen->enqueue( 'upload.php' );
+		$this->assertFalse( wp_script_is( 'perfum-screen', 'enqueued' ) );
+		$this->screen->enqueue( get_plugin_page_hookname( Screen::SLUG, 'upload.php' ) );
+		$this->assertTrue( wp_script_is( 'perfum-screen', 'enqueued' ) );
+	}
+
+	public function test_page_of_50_rows_stays_in_query_budget() {
+		$files = array();
+		for ( $i = 0; $i < 50; $i++ ) {
+			$files[] = array( 'used', 100 + $i );
+		}
+		$ids   = $this->finished_scan( $files );
+		$posts = array();
+		foreach ( $ids as $id ) {
+			$post_id = self::factory()->post->create();
+			for ( $n = 0; $n < 3; $n++ ) {
+				$posts[] = array(
+					'media_id'  => $id,
+					'type'      => 'content',
+					'source_id' => $post_id,
+					'label'     => "Post $n",
+				);
+			}
+		}
+		( new Store() )->add_evidence( 1, $posts );
+		wp_cache_flush();
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$this->html();
+		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
+	}
+}
