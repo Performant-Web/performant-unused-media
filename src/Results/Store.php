@@ -146,6 +146,29 @@ final class Store {
 	}
 
 	/**
+	 * Evidence counts for many files in one query; files with no row are absent.
+	 *
+	 * @param int   $scan_id   Scan.
+	 * @param int[] $media_ids Files.
+	 * @return array<int,int>
+	 */
+	public function evidence_counts( int $scan_id, array $media_ids ): array {
+		global $wpdb;
+		$ids = array_map( 'intval', $media_ids );
+		if ( ! $ids ) {
+			return array();
+		}
+		$table = Lifecycle::table( 'results' );
+		$in    = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$pairs = $this->read_col_pairs( $wpdb->prepare( "SELECT media_id, evidence_count FROM {$table} WHERE scan_id = %d AND media_id IN ({$in})", array_merge( array( $scan_id ), $ids ) ) ); // phpcs:ignore WordPress.DB
+		$out   = array();
+		foreach ( $pairs as $id => $n ) {
+			$out[ (int) $id ] = (int) $n;
+		}
+		return $out;
+	}
+
+	/**
 	 * Total size of Unused files.
 	 *
 	 * @param int $scan_id Scan.
