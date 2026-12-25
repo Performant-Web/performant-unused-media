@@ -1,5 +1,5 @@
 === Performant Unused Media ===
-Tags: unused media, media cleaner, delete unused images, media library, disk space
+Tags: unused media, unused images, delete unused images, media library, disk space
 Requires at least: 6.8
 Tested up to: 7.2
 Requires PHP: 8.0

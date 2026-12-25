@@ -69,7 +69,7 @@ Read on 2026-12-25 from the WordPress.org plugin API; no plugin was installed.
 | Field | Value |
 | --- | --- |
 | Head keyword phrase (in the name) | Unused Media |
-| Tags (up to 5) | unused media, media cleaner, delete unused images, media library, disk space |
+| Tags (up to 5) | unused media, unused images, delete unused images, media library, disk space |
 | Other phrases for the readme | delete unused images wordpress; media cleaner alternative; unused media elementor; wordpress uploads folder too big |
 
 How these were chosen: from the research's seed searches and the competitors' names. Search volumes were not measured (factory `research/METHOD.md`, known limits). `media cleaner` is a descriptive phrase people type, used as a tag and in the readme, not as the first word of the name (NAMING rule 4).
