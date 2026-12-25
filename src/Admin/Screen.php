@@ -1,0 +1,244 @@
+<?php
+/**
+ * Media → Unused Media: the scan, its progress and the list (SPEC §9 component 12, F1, F7).
+ *
+ * @package Performant\UnusedMedia
+ */
+
+namespace Performant\UnusedMedia\Admin;
+
+use Performant\UnusedMedia\Lifecycle;
+use Performant\UnusedMedia\Scan\Planner;
+
+/**
+ * One page, six states, checked in order. Assets load on this page only.
+ */
+final class Screen {
+
+	public const SLUG = 'performant-unused-media';
+
+	private const SHOWN_UNREADABLE = 20;
+
+	/**
+	 * Scan job.
+	 *
+	 * @var Planner
+	 */
+	private Planner $planner;
+
+	/**
+	 * Hook suffix of our page, '' until the menu is built.
+	 *
+	 * @var string
+	 */
+	private string $hook = '';
+
+	/**
+	 * Set the planner.
+	 *
+	 * @param Planner $planner Scan job.
+	 */
+	public function __construct( Planner $planner ) {
+		$this->planner = $planner;
+	}
+
+	/**
+	 * Hook the menu and the script.
+	 */
+	public function register(): void {
+		add_action( 'admin_menu', array( $this, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
+	}
+
+	/**
+	 * Add the submenu under Media.
+	 */
+	public function menu(): void {
+		$hook       = add_submenu_page( 'upload.php', __( 'Unused Media', 'performant-unused-media' ), __( 'Unused Media', 'performant-unused-media' ), 'manage_options', self::SLUG, array( $this, 'render' ) );
+		$this->hook = is_string( $hook ) ? $hook : '';
+	}
+
+	/**
+	 * Load the script on our page only.
+	 *
+	 * @param string $hook Current page's hook suffix.
+	 */
+	public function enqueue( $hook ): void {
+		if ( '' === $this->hook || $hook !== $this->hook ) {
+			return;
+		}
+		wp_enqueue_script( 'perfum-screen', plugins_url( 'assets/screen.js', PERFUM_FILE ), array( 'wp-api-fetch', 'wp-a11y' ), PERFUM_VERSION, true );
+	}
+
+	/**
+	 * Print the page.
+	 */
+	public function render(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'performant-unused-media' ), 403 );
+		}
+		$status = $this->planner->status();
+		$last   = $this->planner->last();
+		echo '<div class="wrap" id="perfum-screen"';
+		$running = in_array( $status['state'], array( 'running', 'cancelling' ), true );
+		/* translators: 1: step number, 2: step count, 3: step name, 4: done, 5: total. */
+		printf( ' data-polling="%d" data-step-text="%s" data-stopped-text="%s">', $running ? 1 : 0, esc_attr( __( 'Step %1$d of %2$d: %3$s (%4$d of %5$d)', 'performant-unused-media' ) ), esc_attr__( 'The scan has stopped.', 'performant-unused-media' ) );
+		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Unused Media', 'performant-unused-media' ) . '</h1><hr class="wp-header-end">';
+		echo '<div id="perfum-notice" class="notice notice-error inline" role="alert" hidden></div>';
+
+		$missing = Lifecycle::verify();
+		if ( $missing || get_option( Lifecycle::ERROR_OPTION ) ) {
+			$this->install_error( $missing );
+		} elseif ( $running ) {
+			$this->progress( $status );
+			$this->results( $last, false );
+		} elseif ( 'failed' === $status['state'] ) {
+			$this->failed( $status );
+			$this->results( $last, false );
+		} elseif ( ! $last ) {
+			$this->button_row( __( 'No scan yet. Scan reads your posts, settings and widgets to find which media files are in use. Nothing is changed.', 'performant-unused-media' ), array( '/scan' => __( 'Scan', 'performant-unused-media' ) ) );
+		} else {
+			$this->results( $last, 'cancelled' === $status['state'] );
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * State 1: tables missing.
+	 *
+	 * @param string[] $missing Missing table names.
+	 */
+	private function install_error( array $missing ): void {
+		$names = $missing ? implode( ', ', $missing ) : (string) get_option( Lifecycle::ERROR_OPTION );
+		echo '<div class="notice notice-error inline"><p>';
+		/* translators: %s: table names */
+		echo esc_html( sprintf( __( 'Performant Unused Media could not create its database tables: %s. Deactivate and activate the plugin again; if this stays, copy the error into a support topic.', 'performant-unused-media' ), $names ) );
+		echo '</p></div>';
+	}
+
+	/**
+	 * State 2: bar, line and Cancel.
+	 *
+	 * @param array<string,mixed> $status Planner status.
+	 */
+	private function progress( array $status ): void {
+		/* translators: 1: step number, 2: step count, 3: step name, 4: done, 5: total. */
+		$line = sprintf( __( 'Step %1$d of %2$d: %3$s (%4$d of %5$d)', 'performant-unused-media' ), $status['phase_index'], $status['phase_count'], $status['phase_label'], $status['done'], $status['total'] );
+		printf( '<p><progress id="perfum-progress" max="%d" value="%d"></progress></p>', absint( max( 1, (int) $status['total'] ) ), absint( $status['done'] ) );
+		echo '<p id="perfum-progress-line">' . esc_html( $line ) . '</p>';
+		echo '<p><button type="button" class="button" data-perfum-action="/scan/cancel">' . esc_html__( 'Cancel', 'performant-unused-media' ) . '</button></p>';
+	}
+
+	/**
+	 * State 3: the scan failed.
+	 *
+	 * @param array<string,mixed> $status Planner status.
+	 */
+	private function failed( array $status ): void {
+		echo '<div class="notice notice-error inline"><p>' . esc_html( (string) $status['error'] ) . '</p><p>' . esc_html__( 'The scan stopped. Resume continues where it stopped.', 'performant-unused-media' ) . '</p></div>';
+		$this->button_row(
+			'',
+			array(
+				'/scan/resume' => __( 'Resume', 'performant-unused-media' ),
+				'/scan'        => __( 'Scan again', 'performant-unused-media' ),
+			)
+		);
+	}
+
+	/**
+	 * A line of text and its buttons; the first button is the primary one.
+	 *
+	 * @param string               $text    Text.
+	 * @param array<string,string> $buttons Route => label.
+	 */
+	private function button_row( string $text, array $buttons ): void {
+		if ( '' !== $text ) {
+			echo '<p>' . esc_html( $text ) . '</p>';
+		}
+		echo '<p>';
+		$class = 'button button-primary';
+		foreach ( $buttons as $route => $label ) {
+			printf( '<button type="button" class="%s" data-perfum-action="%s">%s</button> ', esc_attr( $class ), esc_attr( $route ), esc_html( $label ) );
+			$class = 'button';
+		}
+		echo '</p>';
+	}
+
+	/**
+	 * States 5 and 6: the last finished scan.
+	 *
+	 * @param array<string,mixed>|null $last      Last scan summary.
+	 * @param bool                     $cancelled The newest scan was cancelled.
+	 */
+	private function results( ?array $last, bool $cancelled ): void {
+		if ( ! $last ) {
+			return;
+		}
+		$when = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last['finished'] );
+		if ( $cancelled ) {
+			/* translators: %s: date */
+			echo '<p>' . esc_html( sprintf( __( 'The last scan was cancelled; these are the results of %s.', 'performant-unused-media' ), $when ) ) . '</p>';
+		}
+		$counts = (array) $last['counts'];
+		/* translators: %s: date and time */
+		$this->button_row( sprintf( __( 'Last scan: %s', 'performant-unused-media' ), $when ), array( '/scan' => __( 'Scan again', 'performant-unused-media' ) ) );
+		if ( 0 === (int) ( $counts['all'] ?? 0 ) ) {
+			echo '<p>' . esc_html__( 'No media files.', 'performant-unused-media' ) . '</p>';
+			return;
+		}
+		$this->cause_box( $last, (int) ( $counts['cant_tell'] ?? 0 ) );
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'all'; // phpcs:ignore WordPress.Security.NonceVerification
+		$tab = isset( ListTable::tabs()[ $tab ] ) ? $tab : 'all';
+		if ( 'unused' === $tab ) {
+			/* translators: %s: size, e.g. 1.5 MB */
+			echo '<p>' . esc_html( sprintf( __( 'Unused files use %s (sizes included).', 'performant-unused-media' ), size_format( (int) ( new \Performant\UnusedMedia\Results\Store() )->unused_bytes( (int) $last['id'] ) ) ) ) . '</p>';
+		}
+		$table = new ListTable( $last, $tab );
+		$table->prepare_items();
+		$table->show_views();
+		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="tab" value="' . esc_attr( $tab ) . '">';
+		$table->display();
+		echo '</form>';
+	}
+
+	/**
+	 * Why some files are Can't tell: builders and unreadable places.
+	 *
+	 * @param array<string,mixed> $last      Last scan summary.
+	 * @param int                 $cant_tell Number of Can't tell files.
+	 */
+	private function cause_box( array $last, int $cant_tell ): void {
+		if ( $cant_tell < 1 ) {
+			return;
+		}
+		$lines    = array();
+		$builders = (array) ( $last['builders'] ?? array() );
+		if ( $builders ) {
+			/* translators: %s: page builder names */
+			$lines[] = sprintf( __( 'An untested page builder is active (%s), so files not found in use are kept.', 'performant-unused-media' ), implode( ', ', $builders ) );
+		}
+		$unreadable = (array) ( $last['unreadable'] ?? array() );
+		$count      = (int) ( $last['unreadable_count'] ?? count( $unreadable ) );
+		if ( $count > 0 ) {
+			/* translators: %d: number of places */
+			$lines[] = sprintf( _n( '%d place could not be read:', '%d places could not be read:', $count, 'performant-unused-media' ), $count ) . ' ' . implode( ', ', array_map( 'strval', array_slice( $unreadable, 0, self::SHOWN_UNREADABLE ) ) )
+				/* translators: %d: number of places not listed */
+				. ( $count > self::SHOWN_UNREADABLE ? ' ' . sprintf( __( 'and %d more', 'performant-unused-media' ), $count - self::SHOWN_UNREADABLE ) : '' );
+		}
+		$url = add_query_arg(
+			array(
+				'page' => self::SLUG,
+				'tab'  => 'cant_tell',
+			),
+			admin_url( 'upload.php' )
+		);
+		echo '<div class="notice notice-warning inline"><p>';
+		/* translators: %d: number of files */
+		echo esc_html( sprintf( _n( '%d file is kept because we cannot tell if it is used.', '%d files are kept because we cannot tell if they are used.', $cant_tell, 'performant-unused-media' ), $cant_tell ) );
+		echo '</p>';
+		foreach ( $lines as $line ) {
+			echo '<p>' . esc_html( $line ) . '</p>';
+		}
+		echo '<p><a href="' . esc_url( $url ) . '">' . esc_html__( "Show the Can't tell files", 'performant-unused-media' ) . '</a></p></div>';
+	}
+}
