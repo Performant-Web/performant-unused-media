@@ -171,13 +171,20 @@ final class Index {
 	 */
 	private function candidates( string $path ): array {
 		$list = array( $path );
-		if ( ! preg_match( '/^(.+)-\d+x\d+(\.[^.\/]+)$/', $path, $m ) ) {
-			return $list;
+		$stem = $path;
+		$ext  = '';
+		if ( preg_match( '/^(.+)(\.[^.\/]+)$/', $path, $m ) ) {
+			$stem = $m[1];
+			$ext  = $m[2];
 		}
-		$list[] = $m[1] . $m[2];
-		$list[] = $m[1] . '-scaled' . $m[2];
-		if ( str_ends_with( $m[1], '-pdf' ) ) {
-			$list[] = substr( $m[1], 0, -4 ) . '.pdf';
+		if ( preg_match( '/^(.+)-\d+x\d+$/', $stem, $m ) ) {
+			$stem   = $m[1];
+			$list[] = $stem . $ext;
+			$list[] = $stem . '-scaled' . $ext;
+		}
+		// A PDF's previews are named after it (doc-pdf.jpg, doc-pdf-150x150.jpg), with or without a size.
+		if ( str_ends_with( $stem, '-pdf' ) ) {
+			$list[] = substr( $stem, 0, -4 ) . '.pdf';
 		}
 		return $list;
 	}

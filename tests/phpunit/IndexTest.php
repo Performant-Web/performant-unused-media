@@ -77,6 +77,32 @@ class IndexTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( '2024/none.jpg', $map );
 	}
 
+	public function test_pdf_preview_without_size_suffix_maps_to_the_pdf(): void {
+		$pdf = $this->upload();
+		update_post_meta( $pdf, '_wp_attached_file', '2024/doc.pdf' );
+
+		$map = ( new Index() )->ids_for_paths( array( '2024/doc-pdf.jpg', '2024/doc-pdf-150x150.jpg' ) );
+		$this->assertSame( array( $pdf ), $map['2024/doc-pdf.jpg'] );
+		$this->assertSame( array( $pdf ), $map['2024/doc-pdf-150x150.jpg'] );
+	}
+
+	public function test_pdf_preview_matches_an_image_named_like_it_and_the_pdf(): void {
+		$pdf = $this->upload();
+		update_post_meta( $pdf, '_wp_attached_file', '2024/doc.pdf' );
+		$image = $this->upload();
+		update_post_meta( $image, '_wp_attached_file', '2024/doc-pdf.jpg' );
+
+		$map = ( new Index() )->ids_for_paths( array( '2024/doc-pdf.jpg' ) );
+		$this->assertEqualsCanonicalizing( array( $pdf, $image ), $map['2024/doc-pdf.jpg'] );
+	}
+
+	public function test_relative_path_accepts_absolute_file_paths(): void {
+		$base  = wp_get_upload_dir()['basedir'];
+		$index = new Index();
+		$this->assertSame( '2024/05/a.jpg', $index->relative_path( $base . '/2024/05/a.jpg' ) );
+		$this->assertNull( $index->relative_path( '/elsewhere/wp-content/uploads/2024/a.jpg' ) );
+	}
+
 	public function test_attachments_among_drops_pages(): void {
 		$att  = $this->upload();
 		$page = self::factory()->post->create( array( 'post_type' => 'page' ) );
