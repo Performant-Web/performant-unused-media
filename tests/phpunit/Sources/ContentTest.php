@@ -58,9 +58,9 @@ class ContentTest extends WP_UnitTestCase {
 		$b    = $this->upload();
 		$c    = $this->upload();
 		$post = $this->post( "<!-- wp:group --><div><!-- wp:media-text {\"mediaId\":$a} /--><!-- wp:gallery {\"ids\":[$b,$c]} /--></div><!-- /wp:group -->" );
-		$ids  = wp_list_pluck( $this->run_batch()['refs'], 'media_id' );
-		$this->assertEqualsCanonicalizing( array( $a, $b, $c ), $ids );
-		$this->assertNotEmpty( $post );
+		$refs = $this->run_batch()['refs'];
+		$this->assertEqualsCanonicalizing( array( $a, $b, $c ), wp_list_pluck( $refs, 'media_id' ) );
+		$this->assertSame( array( $post ), array_values( array_unique( wp_list_pluck( $refs, 'source_id' ) ) ) );
 	}
 
 	public function test_classic_class_and_gallery_shortcode(): void {
@@ -94,10 +94,10 @@ class ContentTest extends WP_UnitTestCase {
 	}
 
 	public function test_revision_draft_and_trash_are_labelled(): void {
-		$id    = $this->upload();
-		$html  = "<img class=\"wp-image-$id\">";
-		$page  = $this->post( 'none' );
-		$rev   = wp_insert_post(
+		$id   = $this->upload();
+		$html = "<img class=\"wp-image-$id\">";
+		$page = $this->post( 'none' );
+		wp_insert_post(
 			array(
 				'post_type'    => 'revision',
 				'post_status'  => 'inherit',
@@ -116,7 +116,6 @@ class ContentTest extends WP_UnitTestCase {
 		$this->assertSame( 'My post (revision)', $by[ $page ] );
 		$this->assertSame( 'My post (draft)', $by[ $draft ] );
 		$this->assertSame( 'My post (in trash)', $by[ $trash ] );
-		$this->assertNotEmpty( $rev );
 	}
 
 	public function test_block_id_of_a_page_gives_no_ref(): void {
@@ -157,6 +156,44 @@ class ContentTest extends WP_UnitTestCase {
 		$this->assertSame( $all, array_sum( $seen ) );
 		$this->assertSame( (int) ceil( $all / 100 ) + ( 0 === $all % 100 ? 1 : 0 ), count( $seen ) );
 		$this->assertContains( max( $ids ), array( $after ) );
+	}
+
+	/**
+	 * The costly case: revisions (which prime their parents) and upload URLs plus wp-image classes (which look up paths).
+	 */
+	public function test_budget_holds_for_revisions_and_upload_urls(): void {
+		global $wpdb;
+		$base    = wp_get_upload_dir()['baseurl'];
+		$uploads = array();
+		for ( $i = 0; $i < 10; $i++ ) {
+			$uploads[] = $this->upload( "2026/12/photo-$i.jpg" );
+		}
+		$parents = array();
+		for ( $i = 0; $i < 10; $i++ ) {
+			$parents[] = $this->post( 'parent' );
+		}
+		for ( $i = 0; $i < 30; $i++ ) {
+			$n = $i % 10;
+			wp_insert_post(
+				array(
+					'post_type'    => 'revision',
+					'post_status'  => 'inherit',
+					'post_parent'  => $parents[ $n ],
+					'post_title'   => 'r',
+					'post_content' => "<img class=\"wp-image-{$uploads[$n]}\" src=\"$base/2026/12/photo-$n.jpg\">",
+					'post_name'    => "{$parents[$n]}-revision-$i",
+				)
+			);
+		}
+		for ( $i = 0; $i < 60; $i++ ) {
+			$n = $i % 10;
+			$this->post( "<figure><img class=\"wp-image-{$uploads[$n]}\" src=\"$base/2026/12/photo-$n-300x200.jpg\"><img src=\"$base/2026/12/photo-$n.jpg\"></figure>" );
+		}
+		$before = $wpdb->num_queries;
+		$r      = $this->run_batch();
+		$this->assertLessThanOrEqual( 4, $wpdb->num_queries - $before );
+		$this->assertSame( 100, $r['done'] );
+		$this->assertEqualsCanonicalizing( $uploads, array_values( array_unique( wp_list_pluck( $r['refs'], 'media_id' ) ) ) );
 	}
 
 	public function test_passed_deadline_stops_after_current_post(): void {
