@@ -17,3 +17,4 @@ Performant Unused Media is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Tools → Export/Erase Personal Data include the deleted-files record; erasing removes the user from it and keeps the file names and dates.

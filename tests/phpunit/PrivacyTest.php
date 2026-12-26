@@ -40,10 +40,10 @@ class PrivacyTest extends WP_UnitTestCase {
 		$wpdb->query( "INSERT INTO {$table} (media_id, file_name, size, held_at, deleted_at, user_id) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB
 	}
 
-	private function callback( string $filter ): callable {
-		$all = apply_filters( $filter, array() );
+	private function privacy_callback( string $filter ): callable {
+		$all = apply_filters( $filter, array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
 		$this->assertArrayHasKey( self::KEY, $all );
-		return 'wp_privacy_personal_data_exporters' === $filter ? $all[ self::KEY ]['exporter_callback'] : $all[ self::KEY ]['callback'];
+		return $all[ self::KEY ]['callback'];
 	}
 
 	private function user_rows( int $user_id ): array {
@@ -52,10 +52,10 @@ class PrivacyTest extends WP_UnitTestCase {
 	}
 
 	public function test_both_callbacks_are_registered(): void {
-		$exporters = apply_filters( 'wp_privacy_personal_data_exporters', array() );
-		$erasers   = apply_filters( 'wp_privacy_personal_data_erasers', array() );
+		$exporters = apply_filters( 'wp_privacy_personal_data_exporters', array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
+		$erasers   = apply_filters( 'wp_privacy_personal_data_erasers', array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
 		$this->assertSame( 'Performant Unused Media: deleted files', $exporters[ self::KEY ]['exporter_friendly_name'] );
-		$this->assertIsCallable( $exporters[ self::KEY ]['exporter_callback'] );
+		$this->assertIsCallable( $exporters[ self::KEY ]['callback'] );
 		$this->assertSame( 'Performant Unused Media: deleted files', $erasers[ self::KEY ]['eraser_friendly_name'] );
 		$this->assertIsCallable( $erasers[ self::KEY ]['callback'] );
 	}
@@ -65,7 +65,7 @@ class PrivacyTest extends WP_UnitTestCase {
 		$other = self::factory()->user->create();
 		$this->rows( $user, 3 );
 		$this->rows( $other, 2 );
-		$out = call_user_func( $this->callback( 'wp_privacy_personal_data_exporters' ), 'ann@example.org', 1 );
+		$out = call_user_func( $this->privacy_callback( 'wp_privacy_personal_data_exporters' ), 'ann@example.org', 1 );
 		$this->assertTrue( $out['done'] );
 		$this->assertCount( 3, $out['data'] );
 		$item = $out['data'][0];
@@ -77,7 +77,7 @@ class PrivacyTest extends WP_UnitTestCase {
 	}
 
 	public function test_export_for_an_unknown_email_is_empty_and_done(): void {
-		$out = call_user_func( $this->callback( 'wp_privacy_personal_data_exporters' ), 'nobody@example.org', 1 );
+		$out = call_user_func( $this->privacy_callback( 'wp_privacy_personal_data_exporters' ), 'nobody@example.org', 1 );
 		$this->assertSame(
 			array(
 				'data' => array(),
@@ -90,7 +90,7 @@ class PrivacyTest extends WP_UnitTestCase {
 	public function test_501_rows_export_over_two_pages(): void {
 		$user = self::factory()->user->create( array( 'user_email' => 'bob@example.org' ) );
 		$this->rows( $user, 501 );
-		$export = $this->callback( 'wp_privacy_personal_data_exporters' );
+		$export = $this->privacy_callback( 'wp_privacy_personal_data_exporters' );
 		$first  = call_user_func( $export, 'bob@example.org', 1 );
 		$this->assertCount( 500, $first['data'] );
 		$this->assertFalse( $first['done'] );
@@ -106,7 +106,7 @@ class PrivacyTest extends WP_UnitTestCase {
 		$this->rows( $user, 3 );
 		$this->rows( $other, 2 );
 		$before = $this->user_rows( $user );
-		$erase  = $this->callback( 'wp_privacy_personal_data_erasers' );
+		$erase  = $this->privacy_callback( 'wp_privacy_personal_data_erasers' );
 
 		$out = call_user_func( $erase, 'cat@example.org', 1 );
 		$this->assertTrue( $out['items_removed'] );
