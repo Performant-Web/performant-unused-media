@@ -119,13 +119,16 @@ final class ListTable extends WP_List_Table {
 	}
 
 	/**
-	 * Hold on the Unused and All tabs, Restore on Held (Used and Can't tell files are never offered).
+	 * Hold on the Unused and All tabs, Restore and Delete on Held (Used and Can't tell files are never offered).
 	 *
 	 * @return array<string,string>
 	 */
 	protected function get_bulk_actions() {
 		if ( 'held' === $this->tab ) {
-			return array( 'restore' => __( 'Restore', 'performant-unused-media' ) );
+			return array(
+				'restore' => __( 'Restore', 'performant-unused-media' ),
+				'delete'  => __( 'Delete permanently…', 'performant-unused-media' ),
+			);
 		}
 		return in_array( $this->tab, array( 'all', 'unused' ), true ) ? array( 'hold' => __( 'Hold', 'performant-unused-media' ) ) : array();
 	}
