@@ -8,6 +8,7 @@
 namespace Performant\UnusedMedia;
 
 use Performant\UnusedMedia\Core\Jobs;
+use Performant\UnusedMedia\Hold\Deleter;
 use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Results\Store;
 use Performant\UnusedMedia\Scan\Index;
@@ -94,6 +95,7 @@ final class Api {
 			)
 		);
 		$this->hold_routes( $can );
+		$this->delete_routes( $can );
 		register_rest_route(
 			self::NAMESPACE,
 			'/items',
@@ -159,6 +161,118 @@ final class Api {
 				)
 			);
 		}
+	}
+
+	/**
+	 * POST /delete and GET /deleted.csv.
+	 *
+	 * @param callable $can Permission callback.
+	 */
+	private function delete_routes( callable $can ): void {
+		register_rest_route(
+			self::NAMESPACE,
+			'/delete',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'delete' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'ids'     => array(
+						'type'     => 'array',
+						'required' => true,
+						'minItems' => 1,
+						'maxItems' => 10000,
+						'items'    => array(
+							'type'    => 'integer',
+							'minimum' => 1,
+						),
+					),
+					'check'   => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
+					'confirm' => array(
+						'type'    => 'integer',
+						'default' => -1,
+					),
+					'offset'  => array(
+						'type'    => 'integer',
+						'minimum' => 0,
+						'default' => 0,
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/deleted.csv',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'deleted_csv' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'since' => array(
+						'type'    => 'integer',
+						'minimum' => 0,
+						'default' => 0,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /delete: check mode or one batch of the confirmed list.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function delete( WP_REST_Request $request ) {
+		if ( in_array( $this->planner->status()['state'], array( 'running', 'cancelling' ), true ) ) {
+			return new WP_Error( 'perfum_job_running', __( 'A scan is running. Try again when it has finished.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $request['ids'] ) ) ) );
+		try {
+			$deleter = new Deleter( new Holder( new Index(), new Store(), $this->planner ), new Store(), $this->planner );
+			if ( $request['check'] ) {
+				if ( count( $ids ) > Deleter::BATCH ) {
+					return new WP_Error( 'rest_invalid_param', __( 'Check at most 20 files at once.', 'performant-unused-media' ), array( 'status' => 400 ) );
+				}
+				return new WP_REST_Response( $deleter->check( $ids ), 200 );
+			}
+			if ( count( $ids ) !== (int) $request['confirm'] ) {
+				return new WP_Error( 'perfum_confirm_mismatch', __( 'The number typed does not match the number of files.', 'performant-unused-media' ), array( 'status' => 400 ) );
+			}
+			return new WP_REST_Response( $deleter->delete( $ids, (int) $request['offset'] ), 200 );
+		} catch ( \Throwable $e ) {
+			return new WP_Error( 'perfum_database_error', $e->getMessage(), array( 'status' => 500 ) );
+		}
+	}
+
+	/**
+	 * GET /deleted.csv: the text is sent raw, as a download.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public function deleted_csv( WP_REST_Request $request ): WP_REST_Response {
+		$deleter  = new Deleter( new Holder( new Index(), new Store(), $this->planner ), new Store(), $this->planner );
+		$response = new WP_REST_Response( $deleter->csv( (int) $request['since'] ), 200 );
+		$response->header( 'Content-Type', 'text/csv; charset=utf-8' );
+		$response->header( 'Content-Disposition', 'attachment; filename="unused-media-deleted-' . gmdate( 'Y-m-d' ) . '.csv"' );
+		add_filter(
+			'rest_pre_serve_request',
+			static function ( $served, $result ) use ( $response ) {
+				if ( $result !== $response ) {
+					return $served;
+				}
+				echo $result->get_data(); // phpcs:ignore WordPress.Security.EscapeOutput -- CSV text, not HTML.
+				return true;
+			},
+			10,
+			2
+		);
+		return $response;
 	}
 
 	/**
