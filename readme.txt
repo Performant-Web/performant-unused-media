@@ -13,6 +13,12 @@ Finds media files nothing on your site uses, shows the proof for each, and holds
 
 Performant Unused Media is in development and not yet released.
 
+== Frequently Asked Questions ==
+
+= Is a held file moved to the trash? =
+
+No. A held file stays where it is and keeps loading on your site. WordPress's own media trash is off unless the MEDIA_TRASH constant is set to true, and this plugin does not use it. A held file is deleted only when you choose to, and only after it has been held for 30 days.
+
 == Changelog ==
 
 = 0.1.0 =
