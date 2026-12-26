@@ -59,6 +59,15 @@
 		return ( Math.round( bytes * 10 ) / 10 ) + ' ' + units[ i ];
 	}
 
+	// A bulk action needs at least one ticked row; say so rather than doing nothing.
+	function rowsTicked( boxes ) {
+		if ( boxes.length ) {
+			return true;
+		}
+		notice( window.perfumText.selectOne, 'error' );
+		return false;
+	}
+
 	// Hold or restore the files in chunks, then show the result and reload the list.
 	function run( kind, ids ) {
 		var text = window.perfumText;
@@ -107,7 +116,7 @@
 		var ids = boxes.map( function ( b ) {
 			return parseInt( b.value, 10 );
 		} );
-		if ( ! ids.length || busy ) {
+		if ( busy || ! rowsTicked( boxes ) ) {
 			return;
 		}
 		var bytes = boxes.reduce( function ( sum, b ) {
@@ -147,7 +156,7 @@
 		var deletable = [];
 		var leftOut = [];
 		var done = 0;
-		if ( ! ids.length || busy ) {
+		if ( busy || ! rowsTicked( boxes ) ) {
 			return;
 		}
 		busy = true;
@@ -293,18 +302,34 @@
 		notice( result.lines, result.kind, result.csv );
 	}
 
+	// Typing in the page-number box and pressing Enter submits the form with the first Apply button as the submitter,
+	// so the focused text box is what tells the two apart. Those submits page normally.
+	function typing( form ) {
+		var focused = document.activeElement;
+		return !! focused && focused.form === form && focused.tagName === 'INPUT' && [ 'text', 'number', 'search' ].indexOf( focused.type ) >= 0;
+	}
+
+	// Capture phase: core's common.js also listens on the form and refuses an empty bulk action with its own notice.
+	// Running first lets us show ours (in #perfum-notice) and stop there.
 	root.addEventListener( 'submit', function ( event ) {
 		var form = event.target;
-		var second = event.submitter && event.submitter.id === 'doaction2';
-		var select = form.querySelector( 'select[name="' + ( second ? 'action2' : 'action' ) + '"]' );
+		var button = event.submitter;
+		if ( ! button || ( button.id !== 'doaction' && button.id !== 'doaction2' ) || typing( form ) ) {
+			return;
+		}
+		var select = form.querySelector( 'select[name="' + ( button.id === 'doaction2' ? 'action2' : 'action' ) + '"]' );
+		if ( ! select || [ 'hold', 'restore', 'delete' ].indexOf( select.value ) < 0 ) {
+			return;
+		}
 		event.preventDefault();
+		event.stopPropagation();
 		var checked = [].slice.call( form.querySelectorAll( 'input[name="ids[]"]:checked' ) );
-		if ( select && select.value === 'delete' ) {
+		if ( select.value === 'delete' ) {
 			startDelete( checked );
-		} else if ( select && ( select.value === 'hold' || select.value === 'restore' ) ) {
+		} else {
 			confirmAndRun( select.value, checked );
 		}
-	} );
+	}, true );
 
 	function render( status ) {
 		var bar = document.getElementById( 'perfum-progress' );

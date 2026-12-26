@@ -233,6 +233,7 @@ final class Screen {
 			'confirmHold'    => __( 'Hold %1$d files (%2$s)? They stay where they are and keep loading. Nothing is deleted.', 'performant-unused-media' ),
 			/* translators: %d: number of files */
 			'confirmRestore' => __( 'Restore %d files?', 'performant-unused-media' ),
+			'selectOne'      => __( 'Select at least one file.', 'performant-unused-media' ),
 			/* translators: 1: files done, 2: files in all */
 			'holding'        => __( 'Holding %1$d of %2$d…', 'performant-unused-media' ),
 			/* translators: 1: files done, 2: files in all */
