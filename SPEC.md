@@ -264,6 +264,7 @@ Edge cases to test: a library of 0 files; a file used only in a trashed post; tw
 - **Upgrade:** migrations versioned and idempotent; a later version never renames the hold meta key. None needed from 0.1.
 - **Deactivate:** keeps every hold flag, table and file. Held files stay where they are and keep loading.
 - **Uninstall:** removes the tables, options and hold flags unless "Keep data" is ticked; it never deletes a media file or entry. Per site, each with its own "Keep data". The options and any scheduled step (with our Action Scheduler group and its rows) always go; "Keep data" keeps the tables and the hold flags (provisional, #54).
+- **Schema version option** (`perfum_db_version`) is autoloaded: `maybe_upgrade()` reads it on every admin load, and a read that is not autoloaded would add a query to every other admin screen (§10).
 
 ## 15. Open questions
 
