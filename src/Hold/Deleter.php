@@ -14,8 +14,9 @@ use Performant\UnusedMedia\Scan\Planner;
 
 /**
  * The only class that deletes files, and only through wp_delete_attachment(). Every doubt keeps the file.
+ * Not final: the tests override writable() in a subclass, since chmod means nothing when tests run as root.
  */
-final class Deleter {
+class Deleter {
 
 	public const BATCH          = 20;
 	public const RETAIN_DAYS    = 90;
@@ -288,7 +289,10 @@ final class Deleter {
 			}
 		}
 		foreach ( $open ? $this->holder->recheck( $open ) : array() as $id => $now ) {
-			if ( Store::UNUSED === $now['state'] ) {
+			if ( Store::UNUSED === $now['state'] && ! $this->writable( dirname( (string) get_attached_file( $id ) ) ) ) {
+				// wp_delete_attachment() would drop the entry and leave the file, which we could then never touch.
+				$reasons[ $id ] = __( 'The uploads folder is not writable, so this file was kept.', 'performant-unused-media' );
+			} elseif ( Store::UNUSED === $now['state'] ) {
 				$reasons[ $id ] = '';
 			} elseif ( Store::USED === $now['state'] ) {
 				/* translators: %s: where the file is used. */
@@ -305,6 +309,15 @@ final class Deleter {
 			$ordered[ $id ] = $reasons[ $id ];
 		}
 		return $ordered;
+	}
+
+	/**
+	 * Whether files in this folder can be removed.
+	 *
+	 * @param string $dir Folder of the attached file.
+	 */
+	protected function writable( string $dir ): bool {
+		return wp_is_writable( $dir );
 	}
 
 	/**

@@ -64,6 +64,27 @@ abstract class DeleteCase extends HoldCase {
 	}
 
 	/**
+	 * A Deleter that sees every uploads folder as not writable.
+	 */
+	protected function unwritable_deleter(): \Performant\UnusedMedia\Hold\Deleter {
+		$store   = new \Performant\UnusedMedia\Results\Store();
+		$planner = new \Performant\UnusedMedia\Scan\Planner();
+		$holder  = new \Performant\UnusedMedia\Hold\Holder( new \Performant\UnusedMedia\Scan\Index(), $store, $planner );
+		return new class( $holder, $store, $planner ) extends \Performant\UnusedMedia\Hold\Deleter {
+
+			/**
+			 * Never writable.
+			 *
+			 * @param string $dir Folder.
+			 */
+			protected function writable( string $dir ): bool {
+				unset( $dir );
+				return false;
+			}
+		};
+	}
+
+	/**
 	 * Row count of the record.
 	 */
 	protected function record_count(): int {
