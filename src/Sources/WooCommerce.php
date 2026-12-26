@@ -22,6 +22,12 @@ final class WooCommerce {
 
 	private const BATCH = 500;
 
+	/*
+	 * Key names, confirmed in WooCommerce 11.4.1 (downloads.wordpress.org zip, 2026-12-26):
+	 * - `_product_image_gallery` on products: includes/data-stores/class-wc-product-data-store-cpt.php:503 (gallery_image_ids).
+	 * - `_thumbnail_id` on variations: read as get_post_thumbnail_id() in includes/data-stores/class-wc-product-variation-data-store-cpt.php:463.
+	 * - `thumbnail_id` term meta on product_cat: written in includes/admin/class-wc-admin-taxonomies.php:327, read in includes/wc-template-functions.php:3233.
+	 */
 	/** Postmeta rows this class reads (the SQL condition on `m` = postmeta, `p` = posts). */
 	private const WHERE = "( ( m.meta_key = '_product_image_gallery' AND p.post_type = 'product' ) OR ( m.meta_key = '_thumbnail_id' AND p.post_type = 'product_variation' ) )";
 
@@ -113,7 +119,7 @@ final class WooCommerce {
 				$wpdb->prepare(
 					"SELECT m.meta_id, m.post_id, m.meta_key, m.meta_value, p.post_title, p.post_type, p.post_status, p.post_parent
 					FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
-					WHERE ( ( m.meta_key = '_product_image_gallery' AND p.post_type = 'product' AND FIND_IN_SET( %d, m.meta_value ) )
+					WHERE ( ( m.meta_key = '_product_image_gallery' AND p.post_type = 'product' AND FIND_IN_SET( %d, REPLACE( m.meta_value, ' ', '' ) ) )
 					OR ( m.meta_key = '_thumbnail_id' AND p.post_type = 'product_variation' AND m.meta_value = %s ) )
 					ORDER BY m.meta_id ASC",
 					$id,

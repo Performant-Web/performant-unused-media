@@ -125,8 +125,23 @@ class WooCommerceTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->woo()->recheck( array( $unused ) )['refs'] );
 	}
 
+	public function test_recheck_matches_the_scan_for_a_gallery_with_spaces(): void {
+		$a       = $this->upload();
+		$b       = $this->upload();
+		$product = $this->product();
+		update_post_meta( $product, '_product_image_gallery', $a . ', ' . $b );
+
+		$scanned = $this->pairs( $this->run_batch()['refs'] );
+		$found   = $this->pairs( $this->woo()->recheck( array( $a, $b ) )['refs'] );
+		$this->assertCount( 2, $found );
+		$this->assertEqualsCanonicalizing( $scanned, $found );
+	}
+
 	public function test_without_woocommerce_the_scan_never_reaches_the_phase(): void {
-		$this->assertFalse( class_exists( 'WooCommerce' ) );
+		// A class cannot be unloaded in PHP, so this path can only run when WooCommerce is absent (WOOCOMMERCE=off).
+		if ( class_exists( 'WooCommerce' ) ) {
+			$this->markTestSkipped( 'WooCommerce is loaded (WOOCOMMERCE=on); this test covers the scan without it. See #43.' );
+		}
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		if ( Lifecycle::verify() ) {
