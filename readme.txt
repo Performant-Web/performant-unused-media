@@ -18,4 +18,5 @@ Performant Unused Media is in development and not yet released.
 = 0.1.0 =
 * In development.
 * The list's Apply button warns when no file is ticked; pressing Enter in the page-number box goes to that page.
+* Diagnostics block in Site Health → Info and a "Copy diagnostics" button on Media → Unused Media. It holds versions, builders and scan counts, never file names.
 * Tools → Export/Erase Personal Data include the deleted-files record; erasing removes the user from it and keeps the file names and dates.

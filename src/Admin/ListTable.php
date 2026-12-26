@@ -85,7 +85,7 @@ final class ListTable extends WP_List_Table {
 	 *
 	 * @return array<string,int>
 	 */
-	private function counts(): array {
+	public function counts(): array {
 		if ( null === $this->counts ) {
 			$store        = new Store();
 			$scan_id      = (int) $this->scan['id'];

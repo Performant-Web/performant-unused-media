@@ -138,6 +138,112 @@ final class Lifecycle {
 	}
 
 	/**
+	 * The support block (SPEC F8): label => value, in order. No file names, paths, URLs or user data.
+	 *
+	 * @param int|null $held Held files when the caller already counted them (saves a query).
+	 * @return array<string,string>
+	 */
+	public static function diagnostics( ?int $held = null ): array {
+		$planner  = new Scan\Planner();
+		$last     = $planner->last();
+		$store    = new Results\Store();
+		$builders = array();
+		$classify = new Scan\Classifier( new Scan\Index(), $store );
+		foreach ( $classify->builders() as $name => $tested ) {
+			$builders[ $name ] = $tested;
+		}
+		foreach ( $classify->untested_builders() as $name ) {
+			$builders[ $name ] = false;
+		}
+		$list = array();
+		foreach ( $builders as $name => $tested ) {
+			/* translators: 1: page builder name, 2: tested or not tested */
+			$list[] = sprintf( '%1$s (%2$s)', $name, $tested ? __( 'tested', 'performant-unused-media' ) : __( 'not tested', 'performant-unused-media' ) );
+		}
+		$missing = self::verify();
+		$counts  = __( 'No scan yet', 'performant-unused-media' );
+		$when    = $counts;
+		if ( $last ) {
+			$when = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) ( $last['finished'] ?? 0 ) );
+			// The scan summary holds Store::counts() from when it finished; no second query.
+			$c      = (array) ( $last['counts'] ?? array() );
+			$held   = $held ?? ( $missing ? 0 : $store->held_count( (int) $last['id'] ) );
+			$counts = sprintf(
+				/* translators: 1: used, 2: unused, 3: can't tell, 4: held file counts */
+				__( 'Used %1$d, Unused %2$d, Can\'t tell %3$d, Held %4$d', 'performant-unused-media' ),
+				$c['used'] ?? 0,
+				$c['unused'] ?? 0,
+				$c['cant_tell'] ?? 0,
+				$held
+			);
+		}
+		$labels = array(
+			__( 'Plugin version', 'performant-unused-media' ),
+			__( 'WordPress version', 'performant-unused-media' ),
+			__( 'PHP version', 'performant-unused-media' ),
+			__( 'Multisite', 'performant-unused-media' ),
+			__( 'WooCommerce', 'performant-unused-media' ),
+			__( 'Page builders', 'performant-unused-media' ),
+			__( 'Tables', 'performant-unused-media' ),
+			__( 'Scan state', 'performant-unused-media' ),
+			__( 'Last scan', 'performant-unused-media' ),
+			__( 'Counts', 'performant-unused-media' ),
+			__( 'Hold days', 'performant-unused-media' ),
+		);
+		$values = array(
+			PERFUM_VERSION,
+			get_bloginfo( 'version' ),
+			PHP_VERSION,
+			is_multisite() ? __( 'Yes', 'performant-unused-media' ) : __( 'No', 'performant-unused-media' ),
+			defined( 'WC_VERSION' ) ? (string) WC_VERSION : __( 'Not active', 'performant-unused-media' ),
+			$list ? implode( ', ', $list ) : __( 'None', 'performant-unused-media' ),
+			$missing ? implode( ', ', $missing ) : 'OK',
+			(string) $planner->status()['state'],
+			$when,
+			$counts,
+			(string) Hold\Deleter::hold_days(),
+		);
+		return array_combine( $labels, $values );
+	}
+
+	/**
+	 * The block as text, one "Label: value" per line.
+	 *
+	 * @param int|null $held Held files when already counted.
+	 */
+	public static function diagnostics_text( ?int $held = null ): string {
+		$lines = array();
+		foreach ( self::diagnostics( $held ) as $label => $value ) {
+			$lines[] = $label . ': ' . $value;
+		}
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * Site Health → Info section.
+	 *
+	 * @param mixed $info Debug information.
+	 * @return mixed
+	 */
+	public static function debug_information( $info ) {
+		if ( ! is_array( $info ) ) {
+			return $info;
+		}
+		$fields = array();
+		foreach ( self::diagnostics() as $label => $value ) {
+			$fields[ sanitize_key( $label ) ] = array(
+				'label' => $label,
+				'value' => $value,
+			);
+		}
+		$info['performant-unused-media'] = array(
+			'label'  => __( 'Performant Unused Media', 'performant-unused-media' ),
+			'fields' => $fields,
+		);
+		return $info;
+	}
+
+	/**
 	 * Everything the plugin stores, for uninstall (SPEC §9 Data).
 	 *
 	 * @return array{options:string[], tables:string[], meta:string[]}
