@@ -25,6 +25,7 @@ No. A held file stays where it is and keeps loading on your site. WordPress's ow
 * In development.
 * Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
 * Copy diagnostics says when the copy fails, and falls back to select-and-copy when the clipboard refuses.
+* Uninstalling removes the plugin's tables, settings and hold flags on every site, unless "Keep data" is ticked on that site; it never deletes a media file or entry.
 * The list's Apply button warns when no file is ticked; pressing Enter in the page-number box goes to that page.
 * Diagnostics block in Site Health → Info and a "Copy diagnostics" button on Media → Unused Media. It holds versions, builders and scan counts, never file names.
 * Tools → Export/Erase Personal Data include the deleted-files record; erasing removes the user from it and keeps the file names and dates.
