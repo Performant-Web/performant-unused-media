@@ -68,6 +68,7 @@ final class Screen {
 			return;
 		}
 		wp_enqueue_script( 'perfum-screen', plugins_url( 'assets/screen.js', PERFUM_FILE ), array( 'wp-api-fetch', 'wp-a11y' ), PERFUM_VERSION, true );
+		wp_localize_script( 'perfum-screen', 'perfumText', $this->script_text() );
 	}
 
 	/**
@@ -193,12 +194,59 @@ final class Screen {
 			/* translators: %s: size, e.g. 1.5 MB */
 			echo '<p>' . esc_html( sprintf( __( 'Unused files use %s (sizes included).', 'performant-unused-media' ), size_format( (int) ( new \Performant\UnusedMedia\Results\Store() )->unused_bytes( (int) $last['id'] ) ) ) ) . '</p>';
 		}
+		if ( 'held' === $tab ) {
+			$this->released_note( (array) ( $last['released'] ?? array() ) );
+		}
 		$table = new ListTable( $last, $tab );
 		$table->prepare_items();
 		$table->show_views();
 		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="tab" value="' . esc_attr( $tab ) . '">';
 		$table->display();
 		echo '</form>';
+	}
+
+	/**
+	 * Words the script shows: confirmations, progress and results. %1$d, %2$s are filled in by the script.
+	 *
+	 * @return array<string,string>
+	 */
+	private function script_text(): array {
+		return array(
+			/* translators: 1: number of files, 2: their total size, e.g. 3.4 MB */
+			'confirmHold'    => __( 'Hold %1$d files (%2$s)? They stay where they are and keep loading. Nothing is deleted.', 'performant-unused-media' ),
+			/* translators: %d: number of files */
+			'confirmRestore' => __( 'Restore %d files?', 'performant-unused-media' ),
+			/* translators: 1: files done, 2: files in all */
+			'holding'        => __( 'Holding %1$d of %2$d…', 'performant-unused-media' ),
+			/* translators: 1: files done, 2: files in all */
+			'restoring'      => __( 'Restoring %1$d of %2$d…', 'performant-unused-media' ),
+			/* translators: %d: number of files */
+			'held'           => __( '%d files held.', 'performant-unused-media' ),
+			/* translators: %d: number of files */
+			'restored'       => __( '%d files restored.', 'performant-unused-media' ),
+			/* translators: 1: the error, 2: number of files done before it */
+			'failed'         => __( '%1$s %2$d files were done before the error.', 'performant-unused-media' ),
+		);
+	}
+
+	/**
+	 * Held tab: files the last scan let go because it found them in use (F4).
+	 *
+	 * @param array<string,mixed> $released Count and titles from the scan summary.
+	 */
+	private function released_note( array $released ): void {
+		$count  = (int) ( $released['count'] ?? 0 );
+		$titles = array_slice( array_map( 'strval', (array) ( $released['titles'] ?? array() ) ), 0, self::SHOWN_UNREADABLE );
+		if ( $count < 1 ) {
+			return;
+		}
+		/* translators: 1: number of files, 2: their titles */
+		$text = sprintf( _n( '%1$d file left the hold because the last scan found it in use: %2$s', '%1$d files left the hold because the last scan found them in use: %2$s', $count, 'performant-unused-media' ), $count, implode( ', ', $titles ) );
+		if ( $count > count( $titles ) ) {
+			/* translators: %d: number of files not listed */
+			$text .= ' ' . sprintf( __( 'and %d more', 'performant-unused-media' ), $count - count( $titles ) );
+		}
+		echo '<div class="notice notice-info inline"><p>' . esc_html( $text ) . '</p></div>';
 	}
 
 	/**

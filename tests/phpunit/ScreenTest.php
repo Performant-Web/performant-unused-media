@@ -259,4 +259,75 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->html();
 		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
 	}
+
+	public function test_held_tab_and_checkboxes() {
+		$ids = $this->finished_scan(
+			array(
+				array( 'unused', 100 ),
+				array( 'unused', 200 ),
+				array( 'used', 300 ),
+				array( 'cant_tell', 400, 'incomplete' ),
+			)
+		);
+		update_post_meta( $ids[1], '_perfum_held', 1700000000 );
+		$_GET['tab'] = 'all';
+		$html        = $this->html();
+		$this->assertStringContainsString( 'Held <span class="count">(1)</span>', $html );
+		$this->assertSame( 1, substr_count( $html, 'name="ids[]"' ) );
+		$this->assertStringContainsString( 'value="' . $ids[0] . '"', $html );
+		$this->assertStringNotContainsString( 'value="' . $ids[1] . '" data-size', $html );
+		$this->assertStringContainsString( 'Held since', $html );
+		foreach ( array( 'used', 'cant_tell' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$this->assertStringNotContainsString( 'name="ids[]"', $this->html() );
+		}
+	}
+
+	public function test_held_tab_lists_oldest_hold_first_with_offer_date() {
+		$ids = $this->finished_scan( array( array( 'unused', 100 ), array( 'unused', 200 ), array( 'unused', 300 ) ) );
+		update_post_meta( $ids[0], '_perfum_held', 1700200000 );
+		update_post_meta( $ids[1], '_perfum_held', 1700100000 );
+		$_GET['tab'] = 'held';
+		$html        = $this->html();
+		$this->assertSame( 2, substr_count( $html, 'name="ids[]"' ) );
+		$this->assertLessThan( strpos( $html, 'value="' . $ids[0] . '"' ), strpos( $html, 'value="' . $ids[1] . '"' ) );
+		$this->assertStringContainsString( 'Delete offered from', $html );
+		$this->assertStringContainsString( wp_date( get_option( 'date_format' ), 1700100000 + 30 * DAY_IN_SECONDS ), $html );
+		$this->assertStringContainsString( 'data-perfum-restore="' . $ids[1] . '"', $html );
+	}
+
+	public function test_released_notice_on_held_tab() {
+		$this->finished_scan(
+			array( array( 'used', 100 ) ),
+			array(
+				'released' => array(
+					'count'  => 22,
+					'titles' => array( 'Alpha', 'Beta' ),
+				),
+			)
+		);
+		$_GET['tab'] = 'held';
+		$html        = $this->html();
+		$this->assertStringContainsString( '22 files left the hold', $html );
+		$this->assertStringContainsString( 'Alpha, Beta', $html );
+		$this->assertStringContainsString( 'and 20 more', $html );
+		$_GET['tab'] = 'all';
+		$this->assertStringNotContainsString( 'left the hold', $this->html() );
+	}
+
+	public function test_held_page_of_50_rows_stays_in_query_budget() {
+		$files = array();
+		for ( $i = 0; $i < 50; $i++ ) {
+			$files[] = array( 'unused', 100 + $i );
+		}
+		foreach ( $this->finished_scan( $files ) as $id ) {
+			update_post_meta( $id, '_perfum_held', 1700000000 + $id );
+		}
+		$_GET['tab'] = 'held';
+		wp_cache_flush();
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$this->html();
+		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
+	}
 }
