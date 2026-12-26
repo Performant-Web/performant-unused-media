@@ -254,7 +254,7 @@ Edge cases to test: a library of 0 files; a file used only in a trashed post; tw
 ## 13. Privacy, security and outside connections
 
 - **External requests:** none. No telemetry. The CSV is created on the site and downloaded by the owner.
-- **Personal data:** the deleted-files record stores the user ID of who deleted; kept 90 days, at most 10,000 rows. It is registered with the personal-data exporter and eraser (C13).
+- **Personal data:** the deleted-files record stores the user ID of who deleted; kept 90 days, at most 10,000 rows. It is registered with the personal-data exporter and eraser (C13): the exporter lists that user's rows (file name, size, held and deleted dates); the eraser anonymises them (user ID set to 0) and keeps the file names and dates, so the CSV shows an empty User for them (provisional, #37).
 - **Security:** every route requires a nonce and `manage_options`, and each delete also checks `delete_post` for that file; the typed count is compared on the server; file names are escaped on output and in the CSV (formula characters are neutralised); no path from a request is used to delete a file (only media IDs).
 
 ## 14. Install, upgrade, deactivate, uninstall

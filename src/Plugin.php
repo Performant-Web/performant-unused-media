@@ -37,10 +37,46 @@ final class Plugin {
 			( new Admin\Screen( $planner ) )->register();
 		}
 		add_action( Core\Jobs::HOOK, array( Core\Jobs::class, 'run_step' ) );
+		self::register_privacy( $planner );
 
 		/**
 		 * Fires once the plugin has booted.
 		 */
 		do_action( 'perfum_loaded' );
+	}
+
+	/**
+	 * The personal-data exporter and eraser for the deleted-files record (SPEC §13). The Deleter is built only
+	 * when core's privacy tools ask for it.
+	 *
+	 * @param Scan\Planner $planner Planner.
+	 */
+	private static function register_privacy( Scan\Planner $planner ): void {
+		$deleter = static function () use ( $planner ): Hold\Deleter {
+			$store = new Results\Store();
+			return new Hold\Deleter( new Hold\Holder( new Scan\Index(), $store, $planner ), $store, $planner );
+		};
+		// Translated when core asks, not at plugins_loaded (too early for translations).
+		$name = static fn(): string => __( 'Performant Unused Media: deleted files', 'performant-unused-media' );
+		add_filter(
+			'wp_privacy_personal_data_exporters',
+			static function ( $exporters ) use ( $deleter, $name ) {
+				$exporters['performant-unused-media'] = array(
+					'exporter_friendly_name' => $name(),
+					'callback'               => static fn( string $email, int $page = 1 ): array => $deleter()->export( $email, $page ),
+				);
+				return $exporters;
+			}
+		);
+		add_filter(
+			'wp_privacy_personal_data_erasers',
+			static function ( $erasers ) use ( $deleter, $name ) {
+				$erasers['performant-unused-media'] = array(
+					'eraser_friendly_name' => $name(),
+					'callback'             => static fn( string $email, int $page = 1 ): array => $deleter()->erase( $email, $page ),
+				);
+				return $erasers;
+			}
+		);
 	}
 }

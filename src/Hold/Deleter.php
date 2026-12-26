@@ -20,6 +20,7 @@ final class Deleter {
 	public const BATCH          = 20;
 	public const RETAIN_DAYS    = 90;
 	public const RETAIN_ROWS    = 10000;
+	public const PRIVACY_PAGE   = 500;
 	private const MIN_HOLD_DAYS = 30;
 
 	/**
@@ -186,6 +187,81 @@ final class Deleter {
 			);
 		}
 		return implode( '', $lines );
+	}
+
+	/**
+	 * Personal-data exporter: the record rows of the user with this email, 500 per page (SPEC §13).
+	 *
+	 * @param string $email Email address.
+	 * @param int    $page  Page, from 1.
+	 * @return array{data:array<int,array<string,mixed>>,done:bool}
+	 */
+	public function export( string $email, int $page = 1 ): array {
+		global $wpdb;
+		$user = get_user_by( 'email', $email );
+		if ( ! $user ) {
+			return array(
+				'data' => array(),
+				'done' => true,
+			);
+		}
+		$table = Lifecycle::table( 'deleted' );
+		$rows  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, file_name, size, held_at, deleted_at FROM {$table} WHERE user_id = %d ORDER BY id ASC LIMIT %d OFFSET %d", $user->ID, self::PRIVACY_PAGE, ( max( 1, $page ) - 1 ) * self::PRIVACY_PAGE ), ARRAY_A ); // phpcs:ignore WordPress.DB
+		$data  = array();
+		foreach ( $rows as $row ) {
+			$data[] = array(
+				'group_id'    => 'perfum-deleted',
+				'group_label' => __( 'Media files you deleted', 'performant-unused-media' ),
+				'item_id'     => 'perfum-deleted-' . (int) $row['id'],
+				'data'        => array(
+					array(
+						'name'  => __( 'File name', 'performant-unused-media' ),
+						'value' => (string) $row['file_name'],
+					),
+					array(
+						'name'  => __( 'Size', 'performant-unused-media' ),
+						'value' => (string) size_format( (int) $row['size'] ),
+					),
+					array(
+						'name'  => __( 'Held date', 'performant-unused-media' ),
+						'value' => $this->local( (string) $row['held_at'] ),
+					),
+					array(
+						'name'  => __( 'Deleted date', 'performant-unused-media' ),
+						'value' => $this->local( (string) $row['deleted_at'] ),
+					),
+				),
+			);
+		}
+		return array(
+			'data' => $data,
+			'done' => count( $rows ) < self::PRIVACY_PAGE,
+		);
+	}
+
+	/**
+	 * Personal-data eraser: anonymises the user's record rows (user ID to 0), 500 per call, and keeps
+	 * the file names and dates so the site keeps its record of what was deleted (provisional, #37).
+	 * Anonymised rows leave the match, so every call takes the next 500 and $page is not needed.
+	 *
+	 * @param string $email Email address.
+	 * @param int    $page  Page, from 1 (unused).
+	 * @return array{items_removed:bool,items_retained:bool,messages:string[],done:bool}
+	 */
+	public function erase( string $email, int $page = 1 ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+		global $wpdb;
+		$user    = get_user_by( 'email', $email );
+		$changed = 0;
+		if ( $user ) {
+			$table   = Lifecycle::table( 'deleted' );
+			$changed = (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET user_id = 0 WHERE user_id = %d ORDER BY id ASC LIMIT %d", $user->ID, self::PRIVACY_PAGE ) ); // phpcs:ignore WordPress.DB
+		}
+		return array(
+			'items_removed'  => $changed > 0,
+			'items_retained' => false,
+			'messages'       => array(),
+			'done'           => $changed < self::PRIVACY_PAGE,
+		);
 	}
 
 	/**
