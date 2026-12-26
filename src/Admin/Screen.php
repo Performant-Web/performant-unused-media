@@ -281,6 +281,7 @@ final class Screen {
 			/* translators: 1: the error, 2: titles deleted, 3: titles not deleted */
 			'deleteStopped'  => __( 'Deletion stopped: %1$s. Deleted: %2$s. Not deleted: %3$s.', 'performant-unused-media' ),
 			'copied'         => __( 'Diagnostics copied.', 'performant-unused-media' ),
+			'copyFailed'     => __( 'Could not copy. Select the text and copy it.', 'performant-unused-media' ),
 			'none'           => __( 'none', 'performant-unused-media' ),
 		);
 	}

@@ -93,6 +93,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 
 	public function test_builders_tested_and_untested() {
 		add_filter( 'perfum_untested_builders', static fn( $n ) => array_merge( $n, array( 'Acme Builder' ) ) );
+		// The constant stays defined for the rest of the process; harmless, as a tested builder changes no scan result.
 		if ( ! defined( 'ELEMENTOR_VERSION' ) ) {
 			define( 'ELEMENTOR_VERSION', '3.0' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
 		}

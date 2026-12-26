@@ -73,6 +73,7 @@ class CantTellTest extends ScanCase {
 	}
 
 	public function test_elementor_is_reported_as_tested() {
+		// The constant stays defined for the rest of the process; harmless, as a tested builder changes no scan result.
 		if ( ! defined( 'ELEMENTOR_VERSION' ) ) {
 			define( 'ELEMENTOR_VERSION', '3.0.0' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- Elementor's own constant.
 		}
