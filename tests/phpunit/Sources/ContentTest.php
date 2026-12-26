@@ -169,12 +169,14 @@ class ContentTest extends WP_UnitTestCase {
 			$uploads[] = $this->upload( "2026/12/photo-$i.jpg" );
 		}
 		$parents = array();
+		$mine    = array();
 		for ( $i = 0; $i < 10; $i++ ) {
 			$parents[] = $this->post( 'parent' );
+			$mine[]    = end( $parents );
 		}
 		for ( $i = 0; $i < 30; $i++ ) {
-			$n = $i % 10;
-			wp_insert_post(
+			$n      = $i % 10;
+			$mine[] = wp_insert_post(
 				array(
 					'post_type'    => 'revision',
 					'post_status'  => 'inherit',
@@ -186,14 +188,21 @@ class ContentTest extends WP_UnitTestCase {
 			);
 		}
 		for ( $i = 0; $i < 60; $i++ ) {
-			$n = $i % 10;
-			$this->post( "<figure><img class=\"wp-image-{$uploads[$n]}\" src=\"$base/2026/12/photo-$n-300x200.jpg\"><img src=\"$base/2026/12/photo-$n.jpg\"></figure>" );
+			$n      = $i % 10;
+			$mine[] = $this->post( "<figure><img class=\"wp-image-{$uploads[$n]}\" src=\"$base/2026/12/photo-$n-300x200.jpg\"><img src=\"$base/2026/12/photo-$n.jpg\"></figure>" );
 		}
-		$before = $wpdb->num_queries;
-		$r      = $this->run_batch();
-		$this->assertLessThanOrEqual( 4, $wpdb->num_queries - $before );
-		$this->assertSame( 100, $r['done'] );
-		$this->assertEqualsCanonicalizing( $uploads, array_values( array_unique( wp_list_pluck( $r['refs'], 'media_id' ) ) ) );
+		// A fresh request has no cached parents; without this the factory's cache hides a missing prime.
+		foreach ( $parents as $parent ) {
+			clean_post_cache( $parent );
+		}
+		// Start just before this test's first post, so other posts in the database cannot shift the window.
+		$before  = $wpdb->num_queries;
+		$r       = $this->run_batch( min( $mine ) - 1 );
+		$queries = $wpdb->num_queries - $before;
+		$this->assertLessThanOrEqual( 4, $queries, sprintf( 'measured %d queries', $queries ) );
+		$this->assertSame( count( $mine ), $r['done'] );
+		$found = array_filter( $r['refs'], static fn( array $ref ): bool => in_array( $ref['source_id'], $mine, true ) );
+		$this->assertEqualsCanonicalizing( $uploads, array_values( array_unique( wp_list_pluck( $found, 'media_id' ) ) ) );
 	}
 
 	public function test_passed_deadline_stops_after_current_post(): void {
