@@ -63,6 +63,9 @@ Read on 2026-12-25 from the WordPress.org plugin API; no plugin was installed.
 | Delete the unused files | v0.1: only after 30 days in the hold | F6 |
 | Find files in the uploads folder with no media entry | later: v0.1 does not list them | §7 |
 | Page builders (reviews say the free version does not cover Elementor) | v0.1: generic scan of all post meta, which includes Elementor's data; other builders give "Can't tell" | F2, §11 |
+| Find files in the uploads folder with no media entry (the "later" row above) | **v0.2**: a read-only list with evidence; no action on those files | F9 |
+| Scheduled scans (named "later" in §7) | **v0.2**: daily or weekly, scan only, off by default | F10 |
+| Multisite network scan (named "later" in §7) | **v0.2**: a network page that scans each subsite in turn | F11 |
 
 ## 5. Search keywords
 
@@ -111,6 +114,18 @@ What v0.1 does, all of it free.
 - **A settings page:** the 30-day period is a constant with a filter, not a setting (design-guidance 13).
 - **Anything that deletes without a person choosing it.**
 
+### v0.2
+
+What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads list, scheduled scans and the multisite network scan) become these rows; the v0.1 text is not changed. Must never 6 stays: F9 only reads directory listings, and acts on no file.
+
+| Capability | In v0.2 |
+| --- | --- |
+| A read-only list of files in the standard `uploads` folders with no media entry, with the same three-state evidence | **v0.2** (F9) |
+| A scan that starts by itself, daily or weekly, off by default, and only scans | **v0.2** (F10) |
+| A network page for a multisite network: scan all subsites one at a time, counts per subsite | **v0.2** (F11) |
+
+**Not in v0.2:** automatic hold or delete, an email or other notice off the site when a scan ends, and any action on a file with no media entry. They are listed for Mike in the pull request, not written into this spec. Pro candidates stay where they are.
+
 ## 8. User flows and acceptance criteria
 
 1. **F1 Scan.** Media → Unused Media → "Scan". A job runs in batches (STANDARDS N8) and the screen shows progress.
@@ -155,6 +170,30 @@ What v0.1 does, all of it free.
    - [ ] Given "Copy diagnostics", then the text holds the plugin, WordPress, PHP and WooCommerce versions, the active builders and whether each is tested, the last scan's date and counts, and no file names.
    - [ ] Given the Site Health info section, then the same block is present.
 
+**v0.2 flows** (continuing the numbering):
+
+9. **F9 Files with no media entry (v0.2).** Media → Unused Media → "Find files with no media entry". A list only: it reads names, sizes and dates, and nothing in it can hold, move or delete a file (Must never 5 and 6 stay).
+   - [ ] Given an `uploads` folder with 100,000 files, when the owner starts the listing, then the start request returns in under one second and no batch runs longer than its limit (§10); progress, cancel and resume work as in F1.
+   - [ ] Given a file in a year/month folder that is not the file or a size of any media entry, when the listing ends, then it is in the "No media entry" view with its path, size and date.
+   - [ ] Given a file that a post, option or other source uses by its path, then it is shown "Referenced" with the places; given a file no source mentions, then "Not referenced", with the sources checked; given an untested builder or an unreadable source (F3), then "Can't tell".
+   - [ ] Given other plugins' folders, a file or size that belongs to a media entry, a folder in `perfum_orphan_ignored_folders` or a symlink, then they are not listed.
+   - [ ] Given the "No media entry" view, then it shows the count and total size, and there is no Hold, Restore or Delete action; a direct request to act on a listed file is refused.
+   - [ ] Given no listing yet, then the view says so and shows the button; given none found, then it says "No files without a media entry"; given a folder that cannot be read, then it names the folder and lists the rest.
+   - [ ] Given a user without `manage_options`, when calling an orphan route, then the request is refused.
+10. **F10 Scan automatically (v0.2).** A select on the Unused Media screen: Off (default), Daily, Weekly. It only starts a scan; it never holds or deletes (Must never 1, 2, 3).
+   - [ ] Given "Weekly", when the time comes, then a scan starts through the planner, in batches as in F1, and the screen shows the date of the last run and the next.
+   - [ ] Given a scan is already running or has failed and waits for "Resume", when the time comes, then no second scan starts and the screen says why.
+   - [ ] Given a scheduled scan ends, then the new counts show, and no file is held or deleted and no email is sent.
+   - [ ] Given "Off" is chosen or the plugin is deactivated, then the scheduled step is removed.
+   - [ ] Given the host has disabled the scheduler, then the screen says the schedule cannot run and "Scan" still works.
+   - [ ] Given a user without `manage_options`, when calling the schedule route, then the request is refused.
+11. **F11 Network scan (v0.2).** Network Admin → Settings → Unused Media, for a multisite network. Each subsite keeps its own results and its own media; the network page reads counts and starts scans.
+   - [ ] Given a network of 40 subsites, when the super admin chooses "Scan all sites", then one subsite is scanned at a time in its own context, and the page shows each subsite's progress, last scan and counts.
+   - [ ] Given a subsite's scan fails or the subsite is deleted meanwhile, then that subsite shows the cause and the others continue.
+   - [ ] Given the network page, then each subsite links to its own Unused Media screen; there is no Hold, Restore or Delete on the network page.
+   - [ ] Given a subsite owner (not a super admin), then the network page and routes are refused; their own screen works as in v0.1.
+   - [ ] Given a single site (no multisite), then the network page does not exist.
+
 ## 9. Design
 
 **Components** (one job each; the shared core is outside this list):
@@ -193,6 +232,26 @@ What v0.1 does, all of it free.
 
 **Admin UI:** one submenu, Media → Unused Media. Empty, scanning, scan failed, partial ("Can't tell" shown first with the cause) and finished states. Native WordPress list table (C3). No notices outside the screen, no dashboard widget.
 
+**v0.2 components** (continuing the table above; nothing in 1 to 14 is reworded):
+
+| # | Component | Responsibility | Depends on |
+| --- | --- | --- | --- |
+| 15 | `Orphans\Finder` | Lists, in batches, the files in the standard `uploads` year and month folders that no media entry owns, reads only names, sizes and dates, and gives each a state by the same sources; has no action that changes a file | 2, 3 to 8, 9, Job runner (C5) |
+| 16 | `Scan\Schedule` | Starts a scan on the chosen interval (off, daily, weekly) through the planner; never holds or deletes | 1, 13 |
+| 17 | `Admin\NetworkScreen` | The Network Admin page: per-subsite last scan and counts, and "Scan all sites", one subsite at a time; no hold or delete | 1, 9, 13 |
+
+**v0.2 data:**
+
+| Setting / stored data | Where stored | Default | Removed on uninstall? |
+| --- | --- | --- | --- |
+| Orphan list: path under `uploads`, size, modified date, state, scan ID | custom table `{prefix}perfum_orphans`, indexed on state; replaced by each listing | empty | Yes, unless "Keep data" is ticked |
+| Schedule: interval and last run | option `perfum_schedule` (autoload off) | off | Yes |
+| Network scan state | site option `perfum_network_scan` (the queue of sites and the current one) | none | Yes |
+
+**v0.2 REST and hooks:** same namespace, same nonce and `manage_options`: `POST /orphans/scan`, `GET /orphans` (page, state), `POST /schedule` (interval), `POST /network/scan` and `GET /network/status` (`manage_network_options`). No route holds, restores or deletes an orphan. Filter `perfum_orphan_ignored_folders` (add folders under `uploads` the finder skips). The 30-day minimum of `perfum_hold_days` is unchanged.
+
+**v0.2 admin UI:** on the existing screen, a fifth view "No media entry" beside the tabs, a "Find files with no media entry" button, and a "Scan automatically" select (Off, Daily, Weekly) with the time of the next run; there is still no settings page. The Network Admin page is one submenu under Settings. States for each: empty ("No files without a media entry"), scanning with progress, failed with the cause and "Resume", permission refused.
+
 **Component → flows map** (QUALITY.md §8, item 6):
 
 | Component (path) | Flows (§8) | Roles |
@@ -209,6 +268,9 @@ What v0.1 does, all of it free.
 | `src/Admin/Screen` | F1, F4, F5, F6, F7 | administrator |
 | `src/Api` | F1, F4 to F7 | administrator, developer |
 | `src/Lifecycle` | F8, §14 | administrator |
+| `src/Orphans/Finder` (**v0.2**) | F9 | administrator |
+| `src/Scan/Schedule` (**v0.2**) | F10 | administrator |
+| `src/Admin/NetworkScreen` (**v0.2**) | F11 | super admin |
 
 ## 10. Performance budget
 
@@ -221,6 +283,10 @@ What v0.1 does, all of it free.
 | Our admin screen | ≤ 15 queries for a page of 50 rows on the large fixture | a test |
 | Delete | batches of ≤ 20 files per request | a test |
 | Results retention | one scan kept; the deleted record 90 days and 10,000 rows | a test |
+| (**v0.2**) Orphan listing batch | ≤ 2,000 directory entries or 5 seconds per batch, then it schedules the next; 100,000 files finish without a timeout | a test on a large `uploads` fixture |
+| (**v0.2**) Orphan list page | ≤ 10 queries for a page of 50 rows | a test |
+| (**v0.2**) Scheduled start | the same as the start of a manual scan (≤ 5 queries, off the page request, run by the scheduler); front-end page +0 queries, as above | a test on that step |
+| (**v0.2**) Network screen | ≤ 3 queries per subsite listed, 20 subsites a page; network scan starts one subsite at a time | a test on a 500-site fixture |
 
 ## 11. Compatibility
 
@@ -245,6 +311,14 @@ What v0.1 does, all of it free.
 | F5 | PHPUnit `RestoreTest` | Restore removes only the flag |
 | F7 | Playwright `list.spec` | Tabs, counts, sizes, empty and no-scan states |
 | F8 | PHPUnit `DiagnosticsTest` | The block has versions and counts and no file names |
+| F9 (**v0.2**) | PHPUnit `OrphanFinderTest`; Playwright `orphans.spec` | Files with no media entry are listed with their state; other plugins' folders, the media entries' files and every size are not listed; no route can act on a listed file; hash of `uploads` equal before and after |
+| F9 (**v0.2**), Must never 6 | PHPUnit `OrphanFilesUntouchedTest` | The finder only reads directory listings and sizes; it never opens, moves, edits or deletes a file |
+| F10 (**v0.2**) | PHPUnit `ScheduleTest` | Off by default; daily and weekly start a scan through the same planner; a running scan or a failed one is not started twice; nothing is held or deleted by a scheduled run |
+| F10 (**v0.2**), Must never 1, 2, 3 | PHPUnit `NoAutoActionTest` | After a scheduled scan, no hold flag is set and no file is deleted, on any route or hook |
+| F11 (**v0.2**) | PHPUnit multisite `NetworkScanTest`; Playwright `network.spec` | Super admin only; one subsite scanned at a time in its own context; each subsite keeps its own results; a failing subsite does not stop the others; hold and delete are absent on the network screen |
+| §14 (**v0.2**) | PHPUnit `LifecycleTest` (extended) | Uninstall removes the orphan table, the schedule option and the scheduled step, or keeps the table when "Keep data" is ticked |
+
+Edge cases to test for v0.2: an `uploads` folder with 100,000 files; a file whose name has spaces or non-Latin characters; a symlink inside `uploads` (not followed); a folder that cannot be read; a file created during the listing; a file with no media entry that a post uses (an FTP upload); a scheduled scan that comes due while a manual scan runs; the scheduler disabled by the host; a site deleted during a network scan; a network of 500 sites.
 | Must never 1, 2, 3 | PHPUnit `NeverDeleteTest` | Across all routes, no file is deleted without a count, below 30 days, or when referenced |
 | Must never 5, 6 | PHPUnit `FilesUntouchedTest` | A hash of every file in `uploads` before and after a scan, hold and restore is equal; other plugins' folders are never read for deletion |
 | Must never 8 | PHPUnit `FrontendBudgetTest` | No asset and no query on a front-end page |
@@ -258,6 +332,8 @@ Edge cases to test: a library of 0 files; a file used only in a trashed post; tw
 - **Personal data:** the deleted-files record stores the user ID of who deleted; kept 90 days, at most 10,000 rows. It is registered with the personal-data exporter and eraser (C13): the exporter lists that user's rows (file name, size, held and deleted dates); the eraser anonymises them (user ID set to 0) and keeps the file names and dates, so the CSV shows an empty User for them (provisional, #37).
 - **Security:** every route requires a nonce and `manage_options`, and each delete also checks `delete_post` for that file; the typed count is compared on the server; file names are escaped on output and in the CSV (formula characters are neutralised); no path from a request is used to delete a file (only media IDs).
 
+**v0.2 additions:** still no external requests and no new personal data. The orphan list stores file paths, sizes and dates of files on the site, no user ID. The schedule option stores an interval and the time of the last run, not who set it. No email is sent when a scheduled scan ends. Routes added in v0.2 require a nonce and `manage_options` (network routes: `manage_network_options`); the orphan routes have no action that changes a file.
+
 ## 14. Install, upgrade, deactivate, uninstall
 
 - **Install:** creates the two result tables and the deleted record, and verifies them (STANDARDS §5 item 1); a failure shows on our screen, not as a fatal error.
@@ -265,6 +341,8 @@ Edge cases to test: a library of 0 files; a file used only in a trashed post; tw
 - **Deactivate:** keeps every hold flag, table and file. Held files stay where they are and keep loading.
 - **Uninstall:** removes the tables, options and hold flags unless "Keep data" is ticked; it never deletes a media file or entry. Per site, each with its own "Keep data". The options and any scheduled step (with our Action Scheduler group and its rows) always go; "Keep data" keeps the tables and the hold flags (provisional, #54).
 - **Schema version option** (`perfum_db_version`) is autoloaded: `maybe_upgrade()` reads it on every admin load, and a read that is not autoloaded would add a query to every other admin screen (§10).
+
+**v0.2 additions:** the orphan table is created and verified like the others and follows the same uninstall rule (removed unless "Keep data" is ticked); the option `perfum_schedule` and the scheduled step always go on uninstall. Deactivate cancels the scheduled step and keeps the setting, so reactivating restores it. No migration is needed: the new table is created by the version check (`perfum_db_version`).
 
 ## 15. Open questions
 
