@@ -8,13 +8,19 @@
 namespace Performant\UnusedMedia\Tests;
 
 use InvalidArgumentException;
+use Performant\UnusedMedia\Core\Jobs;
 use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Results\Store;
+use Performant\UnusedMedia\Scan\Classifier;
 use Performant\UnusedMedia\Scan\Index;
 use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Tests\Fixtures\RecheckProbe;
 use Performant\UnusedMedia\Tests\Fixtures\ScanCase;
+use Performant\UnusedMedia\Tests\Fixtures\SlowRecheckSource;
 
 require_once __DIR__ . '/Fixtures/ScanCase.php';
+require_once __DIR__ . '/Fixtures/RecheckProbe.php';
+require_once __DIR__ . '/Fixtures/SlowRecheckSource.php';
 
 /**
  * Real posts and meta; the sources are the default ones.
@@ -168,5 +174,73 @@ class RecheckTest extends ScanCase {
 			$this->post( 'Room ' . ( $id + 1 ) . ' and ' . $id . ' items, id ' . $id . ',' . $i );
 		}
 		$this->assertSame( Store::UNUSED, $this->one( $id )['state'] );
+	}
+
+	/**
+	 * A full scan with the default sources (not the fixture phase), for the label comparison.
+	 */
+	private function real_scan(): int {
+		$planner = new Planner();
+		$planner->register( 30 );
+		$planner->start();
+		$steps = 0;
+		while ( 'running' === Jobs::status( 'scan' )['state'] && $steps++ < 100 ) {
+			Jobs::run_step( 'scan' );
+		}
+		$this->assertSame( 'done', $planner->status()['state'] );
+		return (int) $planner->last()['id'];
+	}
+
+	/**
+	 * Re-check gives the same place the scan gives, for each form in one site: the place is one the scan's evidence lists, and it is the first one.
+	 */
+	public function test_places_match_the_scan(): void {
+		$ids = array();
+		foreach ( self::content_forms() as $form ) {
+			$id    = $this->upload();
+			$ids[] = $id;
+			$this->post( sprintf( $form[0], $id ) );
+		}
+		$feat  = $this->upload();
+		$ids[] = $feat;
+		update_post_meta( $this->post( 'Body' ), '_thumbnail_id', $feat );
+
+		$scan = $this->real_scan();
+		$now  = $this->check( $ids );
+
+		$places = ( new Store() )->places( $scan, $ids );
+		foreach ( $ids as $id ) {
+			$labels = array_column( $places[ $id ] ?? array(), 'label' );
+			$this->assertSame( Store::USED, $now[ $id ]['state'], "file $id" );
+			$this->assertNotEmpty( $labels, "file $id has scan evidence" );
+			$this->assertContains( $now[ $id ]['place'], $labels, "file $id" );
+			$this->assertSame( $labels[0], $now[ $id ]['place'], "file $id" );
+		}
+	}
+
+	/**
+	 * Two sources: a slow one first, then a probe that must never be asked.
+	 */
+	private function slow_planner(): Planner {
+		return new Planner(
+			array(
+				'slow'     => SlowRecheckSource::class,
+				'probe'    => RecheckProbe::class,
+				'classify' => Classifier::class,
+			)
+		);
+	}
+
+	/**
+	 * Past the budget, a file no source has found yet is cant_tell/incomplete, never unused, and later sources are not asked.
+	 */
+	public function test_budget_overrun_is_cant_tell_incomplete_never_unused(): void {
+		$id = $this->upload();
+
+		RecheckProbe::$calls = 0;
+
+		$got = ( new Holder( new Index(), new Store(), $this->slow_planner() ) )->recheck( array( $id ) )[ $id ];
+		$this->assertSame( array( Store::CANT_TELL, 'incomplete' ), array( $got['state'], $got['cause'] ) );
+		$this->assertSame( 0, RecheckProbe::$calls );
 	}
 }
