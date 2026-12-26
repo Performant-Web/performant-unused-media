@@ -248,6 +248,15 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertTrue( wp_script_is( 'perfum-screen', 'enqueued' ) );
 	}
 
+	public function test_copy_failed_message_is_localised_with_screen_script() {
+		$this->screen->menu();
+		wp_register_script( 'wp-api-fetch', '', array(), '1', true );
+		wp_register_script( 'wp-a11y', '', array(), '1', true );
+		$this->screen->enqueue( get_plugin_page_hookname( Screen::SLUG, 'upload.php' ) );
+		$data = (string) wp_scripts()->get_data( 'perfum-screen', 'data' );
+		$this->assertStringContainsString( '"copyFailed":"Could not copy. Select the text and copy it."', $data );
+	}
+
 	public function test_page_of_50_rows_stays_in_query_budget() {
 		$files = array();
 		for ( $i = 0; $i < 50; $i++ ) {

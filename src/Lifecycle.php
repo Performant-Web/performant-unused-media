@@ -68,15 +68,31 @@ final class Lifecycle {
 		global $wpdb;
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-		$charset = $wpdb->get_charset_collate();
+		$wpdb->suppress_errors( true );
+		dbDelta( self::schema( $wpdb->get_charset_collate() ) );
+		$wpdb->suppress_errors( false );
+
+		$missing = self::verify();
+		if ( $missing ) {
+			update_option( self::ERROR_OPTION, $missing, false );
+			return;
+		}
+		delete_option( self::ERROR_OPTION );
+		update_option( self::VERSION_OPTION, self::DB_VERSION, false );
+	}
+
+	/**
+	 * The CREATE TABLE statements for dbDelta, in the table order of TABLES.
+	 *
+	 * @param string $charset The site's charset and collation clause.
+	 * @return string[]
+	 */
+	private static function schema( string $charset ): array {
 		$results = self::table( 'results' );
 		$evid    = self::table( 'evidence' );
 		$deleted = self::table( 'deleted' );
-
-		$wpdb->suppress_errors( true );
-		dbDelta(
-			array(
-				"CREATE TABLE {$results} (
+		return array(
+			"CREATE TABLE {$results} (
   scan_id bigint(20) unsigned NOT NULL,
   media_id bigint(20) unsigned NOT NULL,
   state varchar(10) NOT NULL,
@@ -86,7 +102,7 @@ final class Lifecycle {
   PRIMARY KEY  (scan_id,media_id),
   KEY state (scan_id,state,size)
 ) {$charset};",
-				"CREATE TABLE {$evid} (
+			"CREATE TABLE {$evid} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   scan_id bigint(20) unsigned NOT NULL,
   media_id bigint(20) unsigned NOT NULL,
@@ -96,7 +112,7 @@ final class Lifecycle {
   PRIMARY KEY  (id),
   KEY media (scan_id,media_id)
 ) {$charset};",
-				"CREATE TABLE {$deleted} (
+			"CREATE TABLE {$deleted} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   media_id bigint(20) unsigned NOT NULL,
   file_name varchar(255) NOT NULL,
@@ -107,17 +123,7 @@ final class Lifecycle {
   PRIMARY KEY  (id),
   KEY deleted_at (deleted_at)
 ) {$charset};",
-			)
 		);
-		$wpdb->suppress_errors( false );
-
-		$missing = self::verify();
-		if ( $missing ) {
-			update_option( self::ERROR_OPTION, $missing, false );
-			return;
-		}
-		delete_option( self::ERROR_OPTION );
-		update_option( self::VERSION_OPTION, self::DB_VERSION, false );
 	}
 
 	/**
@@ -144,40 +150,33 @@ final class Lifecycle {
 	 * @return array<string,string>
 	 */
 	public static function diagnostics( ?int $held = null ): array {
-		$planner  = new Scan\Planner();
-		$last     = $planner->last();
-		$store    = new Results\Store();
-		$builders = array();
-		$classify = new Scan\Classifier( new Scan\Index(), $store );
-		foreach ( $classify->builders() as $name => $tested ) {
-			$builders[ $name ] = $tested;
-		}
-		foreach ( $classify->untested_builders() as $name ) {
-			$builders[ $name ] = false;
-		}
-		$list = array();
-		foreach ( $builders as $name => $tested ) {
-			/* translators: 1: page builder name, 2: tested or not tested */
-			$list[] = sprintf( '%1$s (%2$s)', $name, $tested ? __( 'tested', 'performant-unused-media' ) : __( 'not tested', 'performant-unused-media' ) );
-		}
+		$planner = new Scan\Planner();
+		$last    = $planner->last();
 		$missing = self::verify();
-		$counts  = __( 'No scan yet', 'performant-unused-media' );
-		$when    = $counts;
-		if ( $last ) {
-			$when = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) ( $last['finished'] ?? 0 ) );
-			// The scan summary holds Store::counts() from when it finished; no second query.
-			$c      = (array) ( $last['counts'] ?? array() );
-			$held   = $held ?? ( $missing ? 0 : $store->held_count( (int) $last['id'] ) );
-			$counts = sprintf(
-				/* translators: 1: used, 2: unused, 3: can't tell, 4: held file counts */
-				__( 'Used %1$d, Unused %2$d, Can\'t tell %3$d, Held %4$d', 'performant-unused-media' ),
-				$c['used'] ?? 0,
-				$c['unused'] ?? 0,
-				$c['cant_tell'] ?? 0,
-				$held
-			);
-		}
-		$labels = array(
+		$scan    = self::scan_fields( $last, $missing, $held );
+		$values  = array(
+			PERFUM_VERSION,
+			get_bloginfo( 'version' ),
+			PHP_VERSION,
+			is_multisite() ? __( 'Yes', 'performant-unused-media' ) : __( 'No', 'performant-unused-media' ),
+			defined( 'WC_VERSION' ) ? (string) WC_VERSION : __( 'Not active', 'performant-unused-media' ),
+			self::builders_text(),
+			$missing ? implode( ', ', $missing ) : 'OK',
+			(string) $planner->status()['state'],
+			$scan['when'],
+			$scan['counts'],
+			(string) Hold\Deleter::hold_days(),
+		);
+		return array_combine( self::labels(), $values );
+	}
+
+	/**
+	 * The labels of diagnostics(), in the order the block shows them.
+	 *
+	 * @return string[]
+	 */
+	private static function labels(): array {
+		return array(
 			__( 'Plugin version', 'performant-unused-media' ),
 			__( 'WordPress version', 'performant-unused-media' ),
 			__( 'PHP version', 'performant-unused-media' ),
@@ -190,20 +189,56 @@ final class Lifecycle {
 			__( 'Counts', 'performant-unused-media' ),
 			__( 'Hold days', 'performant-unused-media' ),
 		);
-		$values = array(
-			PERFUM_VERSION,
-			get_bloginfo( 'version' ),
-			PHP_VERSION,
-			is_multisite() ? __( 'Yes', 'performant-unused-media' ) : __( 'No', 'performant-unused-media' ),
-			defined( 'WC_VERSION' ) ? (string) WC_VERSION : __( 'Not active', 'performant-unused-media' ),
-			$list ? implode( ', ', $list ) : __( 'None', 'performant-unused-media' ),
-			$missing ? implode( ', ', $missing ) : 'OK',
-			(string) $planner->status()['state'],
-			$when,
-			$counts,
-			(string) Hold\Deleter::hold_days(),
+	}
+
+	/**
+	 * Active page builders as "Name (tested)" or "Name (not tested)", comma-separated, or "None".
+	 */
+	private static function builders_text(): string {
+		$classify = new Scan\Classifier( new Scan\Index(), new Results\Store() );
+		$builders = (array) $classify->builders();
+		foreach ( $classify->untested_builders() as $name ) {
+			$builders[ $name ] = false;
+		}
+		$list = array();
+		foreach ( $builders as $name => $tested ) {
+			/* translators: 1: page builder name, 2: tested or not tested */
+			$list[] = sprintf( '%1$s (%2$s)', $name, $tested ? __( 'tested', 'performant-unused-media' ) : __( 'not tested', 'performant-unused-media' ) );
+		}
+		return $list ? implode( ', ', $list ) : __( 'None', 'performant-unused-media' );
+	}
+
+	/**
+	 * The last scan's time and counts, or "No scan yet" for both.
+	 *
+	 * @param array<string,mixed>|null $last    The planner's last scan summary.
+	 * @param string[]                 $missing Short names of missing tables.
+	 * @param int|null                 $held    Held files when the caller already counted them.
+	 * @return array{when:string,counts:string}
+	 */
+	private static function scan_fields( ?array $last, array $missing, ?int $held ): array {
+		$none = __( 'No scan yet', 'performant-unused-media' );
+		if ( ! $last ) {
+			return array(
+				'when'   => $none,
+				'counts' => $none,
+			);
+		}
+		$when = (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) ( $last['finished'] ?? 0 ) );
+		// The scan summary holds Store::counts() from when it finished; no second query.
+		$c    = (array) ( $last['counts'] ?? array() );
+		$held = $held ?? ( $missing ? 0 : ( new Results\Store() )->held_count( (int) $last['id'] ) );
+		return array(
+			'when'   => $when,
+			'counts' => sprintf(
+				/* translators: 1: used, 2: unused, 3: can't tell, 4: held file counts */
+				__( 'Used %1$d, Unused %2$d, Can\'t tell %3$d, Held %4$d', 'performant-unused-media' ),
+				$c['used'] ?? 0,
+				$c['unused'] ?? 0,
+				$c['cant_tell'] ?? 0,
+				$held
+			),
 		);
-		return array_combine( $labels, $values );
 	}
 
 	/**

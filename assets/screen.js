@@ -392,20 +392,23 @@
 	if ( copy ) {
 		copy.addEventListener( 'click', function () {
 			var area = document.getElementById( 'perfum-diagnostics' );
-			function done() {
-				wp.a11y.speak( window.perfumText.copied );
+			// Select-and-copy for browsers without the Clipboard API, or when it refuses (a denied permission).
+			function copyBySelection() {
+				var details = area.closest( 'details' );
+				var wasOpen = details.open;
+				details.open = true;
+				area.select();
+				var ok = document.execCommand( 'copy' );
+				details.open = wasOpen;
+				wp.a11y.speak( ok ? window.perfumText.copied : window.perfumText.copyFailed );
 			}
 			if ( navigator.clipboard && navigator.clipboard.writeText ) {
-				navigator.clipboard.writeText( area.value ).then( done );
+				navigator.clipboard.writeText( area.value ).then( function () {
+					wp.a11y.speak( window.perfumText.copied );
+				}, copyBySelection );
 				return;
 			}
-			var details = area.closest( 'details' );
-			var wasOpen = details.open;
-			details.open = true;
-			area.select();
-			document.execCommand( 'copy' );
-			details.open = wasOpen;
-			done();
+			copyBySelection();
 		} );
 	}
 
