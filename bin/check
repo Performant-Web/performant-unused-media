@@ -312,14 +312,25 @@ check_budget() {
 "'set -e
 		w() { wp_in_stack "$@"; }
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
-		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
-		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
-		trap "w plugin activate performant-unused-media $net --quiet" EXIT
-		queries >/dev/null
-		on=$(lower)
+		# The flag value before we start, put back on EXIT (deleted if it was unset).
+		had=0; prev=""
+		if w option get action_scheduler_migration_status >/dev/null 2>&1; then had=1; prev="$(w option get action_scheduler_migration_status)"; fi
+		restore_flag() { if [ "$had" = 1 ]; then w option update action_scheduler_migration_status "$prev" --quiet; else w option delete action_scheduler_migration_status --quiet 2>/dev/null || true; fi; }
+		# Runs the pending Action Scheduler migration now, so it cannot fire inside a measured load.
+		settle() { w option update action_scheduler_migration_status complete --quiet; w cron event run --due-now --quiet; }
+		# Each measured load stage,query_count rows go to the log; the total goes to Q.
+		queries() { local rows; rows="$(w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv)"; printf "# %s\n%s\n" "$1" "$rows"; Q="$(printf "%s\n" "$rows" | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }")"; }
+		lower() { queries "$1"; a=$Q; queries "$1"; b=$Q; if [ "$a" -le "$b" ]; then LOW=$a; else LOW=$b; fi; }
+		trap "restore_flag; w plugin activate performant-unused-media $net --quiet" EXIT
+		settle
+		queries warm-up >/dev/null 2>&1
+		lower active; on=$LOW
+		w profile hook --all --spotlight || true
 		w plugin deactivate performant-unused-media $net --skip-plugins=action-scheduler --quiet
-		queries >/dev/null
-		off=$(lower)
+		settle
+		queries warm-up >/dev/null 2>&1
+		lower inactive; off=$LOW
+		w profile hook --all --spotlight || true
 		echo "front-end queries: active $on, inactive $off"
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
