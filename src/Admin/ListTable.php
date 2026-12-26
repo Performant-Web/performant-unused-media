@@ -34,11 +34,18 @@ final class ListTable extends WP_List_Table {
 	private array $scan;
 
 	/**
-	 * Tab being shown: all, used, unused or cant_tell.
+	 * Tab being shown: all, used, unused, cant_tell or held.
 	 *
 	 * @var string
 	 */
 	private string $tab;
+
+	/**
+	 * Counts per tab, loaded once.
+	 *
+	 * @var array<string,int>|null
+	 */
+	private ?array $counts = null;
 
 	/**
 	 * Set the scan and the tab.
@@ -69,7 +76,23 @@ final class ListTable extends WP_List_Table {
 			'used'      => __( 'Used', 'performant-unused-media' ),
 			'unused'    => __( 'Unused', 'performant-unused-media' ),
 			'cant_tell' => __( "Can't tell", 'performant-unused-media' ),
+			'held'      => __( 'Held', 'performant-unused-media' ),
 		);
+	}
+
+	/**
+	 * Counts per tab: the scan's, plus the files on hold.
+	 *
+	 * @return array<string,int>
+	 */
+	private function counts(): array {
+		if ( null === $this->counts ) {
+			$store        = new Store();
+			$scan_id      = (int) $this->scan['id'];
+			$counts       = (array) ( $this->scan['counts'] ?? $store->counts( $scan_id ) );
+			$this->counts = array_map( 'intval', $counts ) + array( 'held' => $store->held_count( $scan_id ) );
+		}
+		return $this->counts;
 	}
 
 	/**
@@ -78,12 +101,33 @@ final class ListTable extends WP_List_Table {
 	 * @return array<string,string>
 	 */
 	public function get_columns() {
-		return array(
+		$columns = array(
 			'file'  => __( 'File', 'performant-unused-media' ),
 			'state' => __( 'State', 'performant-unused-media' ),
 			'size'  => __( 'Size', 'performant-unused-media' ),
-			'where' => __( 'Where', 'performant-unused-media' ),
 		);
+		if ( 'held' === $this->tab ) {
+			$columns['held_since'] = __( 'Held since', 'performant-unused-media' );
+			$columns['offered']    = __( 'Delete offered from', 'performant-unused-media' );
+		} else {
+			$columns['where'] = __( 'Where', 'performant-unused-media' );
+		}
+		if ( $this->get_bulk_actions() ) {
+			$columns = array( 'cb' => '<input type="checkbox">' ) + $columns;
+		}
+		return $columns;
+	}
+
+	/**
+	 * Hold on the Unused and All tabs, Restore on Held (Used and Can't tell files are never offered).
+	 *
+	 * @return array<string,string>
+	 */
+	protected function get_bulk_actions() {
+		if ( 'held' === $this->tab ) {
+			return array( 'restore' => __( 'Restore', 'performant-unused-media' ) );
+		}
+		return in_array( $this->tab, array( 'all', 'unused' ), true ) ? array( 'hold' => __( 'Hold', 'performant-unused-media' ) ) : array();
 	}
 
 	/**
@@ -92,7 +136,7 @@ final class ListTable extends WP_List_Table {
 	 * @return array<string,array{0:string,1:bool}>
 	 */
 	protected function get_sortable_columns() {
-		return array( 'size' => array( 'size', true ) );
+		return 'held' === $this->tab ? array() : array( 'size' => array( 'size', true ) );
 	}
 
 	/**
@@ -101,7 +145,7 @@ final class ListTable extends WP_List_Table {
 	 * @return array<string,string>
 	 */
 	protected function get_views() {
-		$counts = (array) ( $this->scan['counts'] ?? array() );
+		$counts = $this->counts();
 		$views  = array();
 		foreach ( self::tabs() as $slug => $label ) {
 			$url            = add_query_arg(
@@ -131,11 +175,12 @@ final class ListTable extends WP_List_Table {
 		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns() );
 		$scan_id               = (int) $this->scan['id'];
 		$store                 = new Store();
-		$counts                = (array) ( $this->scan['counts'] ?? $store->counts( $scan_id ) );
-		$total                 = (int) ( $counts[ $this->tab ] ?? 0 );
+		$total                 = $this->counts()[ $this->tab ] ?? 0;
 		$order                 = isset( $_GET['order'] ) && 'asc' === sanitize_key( wp_unslash( $_GET['order'] ) ) ? 'asc' : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification
 		$page                  = max( 1, $this->get_pagenum() );
-		$rows                  = $store->page( $scan_id, 'all' === $this->tab ? null : $this->tab, 'size', $order, $page, Api::PER_PAGE );
+		$rows                  = 'held' === $this->tab
+			? $store->held_page( $scan_id, $page, Api::PER_PAGE )
+			: $store->page( $scan_id, 'all' === $this->tab ? null : $this->tab, 'size', $order, $page, Api::PER_PAGE );
 		$places                = $store->places( $scan_id, array_column( $rows, 'media_id' ) );
 		$this->prime( $rows, $places );
 		foreach ( $rows as $row ) {
@@ -165,7 +210,54 @@ final class ListTable extends WP_List_Table {
 		$title = '' === $item['title'] ? __( '(no title)', 'performant-unused-media' ) : $item['title'];
 		$link  = get_edit_post_link( (int) $item['id'], 'raw' );
 		$name  = $link ? sprintf( '<a href="%s"><strong>%s</strong></a>', esc_url( $link ), esc_html( $title ) ) : '<strong>' . esc_html( $title ) . '</strong>';
-		return $name . '<br>' . esc_html( $item['file'] );
+		$out   = $name . '<br>' . esc_html( $item['file'] );
+		if ( 'held' === $this->tab ) {
+			$out .= $this->row_actions( array( 'restore' => sprintf( '<a href="#" role="button" data-perfum-restore="%d">%s</a>', (int) $item['id'], esc_html__( 'Restore', 'performant-unused-media' ) ) ) );
+		}
+		return $out;
+	}
+
+	/**
+	 * Checkbox: only Unused files that are not held, and every file on the Held tab.
+	 *
+	 * @param array<string,mixed> $item Item.
+	 */
+	public function column_cb( $item ): string {
+		$can = 'held' === $this->tab || ( 'unused' === $item['state'] && ! $item['held_at'] );
+		if ( ! $can ) {
+			return '';
+		}
+		$name = '' === $item['title'] ? $item['file'] : $item['title'];
+		/* translators: %s: file name */
+		$label = sprintf( __( 'Select %s', 'performant-unused-media' ), $name );
+		return sprintf( '<input type="checkbox" name="ids[]" value="%d" data-size="%d" data-title="%s" aria-label="%s">', (int) $item['id'], (int) $item['size'], esc_attr( $name ), esc_attr( $label ) );
+	}
+
+	/**
+	 * Held since column (Held tab).
+	 *
+	 * @param array<string,mixed> $item Item.
+	 */
+	public function column_held_since( $item ): string {
+		return esc_html( $this->date( $item['held_at'] ) );
+	}
+
+	/**
+	 * Delete offered from column (Held tab): the hold plus 30 days.
+	 *
+	 * @param array<string,mixed> $item Item.
+	 */
+	public function column_offered( $item ): string {
+		return esc_html( $this->date( $item['deletable_at'] ) );
+	}
+
+	/**
+	 * A date in the site's time zone.
+	 *
+	 * @param int|null $time Timestamp.
+	 */
+	private function date( ?int $time ): string {
+		return $time ? (string) wp_date( (string) get_option( 'date_format' ), $time ) : '';
 	}
 
 	/**
@@ -175,7 +267,12 @@ final class ListTable extends WP_List_Table {
 	 */
 	public function column_state( $item ): string {
 		$labels = self::tabs();
-		return esc_html( $labels[ $item['state'] ] ?? $item['state'] );
+		$text   = esc_html( $labels[ $item['state'] ] ?? $item['state'] );
+		if ( 'held' !== $this->tab && $item['held_at'] ) {
+			/* translators: %s: date */
+			$text .= '<br>' . esc_html( sprintf( __( 'Held since %s', 'performant-unused-media' ), $this->date( $item['held_at'] ) ) );
+		}
+		return $text;
 	}
 
 	/**
