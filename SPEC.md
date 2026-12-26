@@ -54,7 +54,7 @@ Read on 2026-12-25 from the WordPress.org plugin API; no plugin was installed.
 
 **Our angle in one sentence:** every file shows the proof, anything we cannot tell is kept, and a held file stays where it is until you choose to delete it, all in the free plugin.
 
-**Parity with the closest competitor's free version** (Media Cleaner). Only its WordPress.org page and review text were read on 2026-12-25; its free and paid split was not (§15 item 1), so this table lists what the page and reviews show. A developer who reads the free plugin adds rows.
+**Parity with the closest competitor's free version** (Media Cleaner). Only its WordPress.org page and review text were read on 2026-12-25; its free and paid split was not (§15 item 1), so this table lists what the page and reviews show. Media Cleaner's free plugin is read before the WordPress.org submission, and any free feature missing from this table then becomes a row.
 
 | Their free version | Ours (v0.1 / later / not doing) | Where |
 | --- | --- | --- |
@@ -267,7 +267,7 @@ Edge cases to test: a library of 0 files; a file used only in a trashed post; tw
 
 ## 15. Open questions
 
-1. The developer reads the free Media Cleaner plugin to complete the parity table in §4 (its free and paid split was not read). Resolved by the developer in the first PR.
+1. Media Cleaner's free plugin is read before the WordPress.org submission, and any free feature missing from the §4 parity table then becomes a row. Not read yet; no research run before the first build issues.
 2. Which builders (Divi, Beaver Builder, Bricks) store media references in post meta that the generic scan reaches. Each needs a fixture site (ci repo). Until proven, the builder is untested and the answer is "Can't tell".
 3. Whether core's media trash (`MEDIA_TRASH`) is on by default in the current release, and what the Media screen does without it. This spec does not rely on it. The developer verifies on a test site and records the result in the readme.
 4. The read limit for one meta value or post content (a value over it is unreadable and gives "Can't tell"). The developer picks it from the large fixture and records it in the issue's Decisions block.
