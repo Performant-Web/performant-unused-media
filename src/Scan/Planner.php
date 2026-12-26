@@ -8,6 +8,7 @@
 namespace Performant\UnusedMedia\Scan;
 
 use Performant\UnusedMedia\Core\Jobs;
+use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Results\Store;
 use WP_Error;
 
@@ -26,6 +27,7 @@ final class Planner {
 
 	private const INDEX_BATCH   = 500;
 	private const PURGE_BATCH   = 5000;
+	private const RELEASE_BATCH = 500;
 	private const KEEP_LABELS   = 20;
 	private const PROTECTED_KEY = array( 'id', 'started', 'phase', 'phase_index', 'phase_count', 'sources', 'unreadable', 'unreadable_count' );
 
@@ -167,10 +169,7 @@ final class Planner {
 		} elseif ( 'index' === $phase ) {
 			$r = $this->index_batch( new Index(), $store, (int) $scan['id'], $after );
 		} elseif ( 'retire' === $phase ) {
-			if ( (int) ( $data['last']['id'] ?? 0 ) !== (int) $scan['id'] ) {
-				$data['last'] = $this->summary( $scan, $store );
-			}
-			$r = array( 'finished' => 0 === $store->purge( array( (int) $scan['id'] ), self::PURGE_BATCH ) );
+			$r = $this->retire_batch( $scan, $data, $store );
 		} else {
 			$name   = $this->phase_map[ $phase ];
 			$source = new $name( new Index(), $store ); // Phase contract: see the class comment.
@@ -206,6 +205,35 @@ final class Planner {
 			'finished' => $final,
 			'data'     => $data,
 		);
+	}
+
+	/**
+	 * One batch of the retire phase: release held files now Used, then summarise, then purge old rows.
+	 *
+	 * @param array<string,mixed> $scan  Scan data, updated.
+	 * @param array<string,mixed> $data  Job data, updated.
+	 * @param Store               $store Store.
+	 * @return array{finished:bool}
+	 */
+	private function retire_batch( array &$scan, array &$data, Store $store ): array {
+		if ( (int) ( $data['last']['id'] ?? 0 ) === (int) $scan['id'] ) {
+			return array( 'finished' => 0 === $store->purge( array( (int) $scan['id'] ), self::PURGE_BATCH ) );
+		}
+		$holder   = new Holder( new Index(), $store, $this );
+		$released = $holder->release_used( (int) $scan['id'], self::RELEASE_BATCH );
+		if ( $released ) {
+			$was              = $scan['released'] ?? array(
+				'count'  => 0,
+				'titles' => array(),
+			);
+			$scan['released'] = array(
+				'count'  => $was['count'] + $released,
+				'titles' => array_slice( array_merge( $was['titles'], $holder->released_titles() ), 0, self::KEEP_LABELS ),
+			);
+		} else {
+			$data['last'] = $this->summary( $scan, $store );
+		}
+		return array( 'finished' => false );
 	}
 
 	/**
@@ -308,6 +336,10 @@ final class Planner {
 			'unreadable'       => $scan['unreadable'],
 			'unreadable_count' => $scan['unreadable_count'],
 			'builders'         => $scan['builders'],
+			'released'         => $scan['released'] ?? array(
+				'count'  => 0,
+				'titles' => array(),
+			),
 		);
 	}
 

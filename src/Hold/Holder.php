@@ -8,6 +8,7 @@
 namespace Performant\UnusedMedia\Hold;
 
 use InvalidArgumentException;
+use Performant\UnusedMedia\Api;
 use Performant\UnusedMedia\Results\Store;
 use Performant\UnusedMedia\Scan\Classifier;
 use Performant\UnusedMedia\Scan\Index;
@@ -19,6 +20,7 @@ use Performant\UnusedMedia\Scan\Planner;
 final class Holder {
 
 	public const MAX_IDS = 20;
+	public const META    = '_perfum_held';
 	private const BUDGET = 4.0;
 
 	/**
@@ -53,6 +55,132 @@ final class Holder {
 		$this->index   = $index;
 		$this->store   = $store;
 		$this->planner = $planner;
+	}
+
+	/**
+	 * Titles of the files the last release_used() call let go, by media ID.
+	 *
+	 * @var string[]
+	 */
+	private array $released_titles = array();
+
+	/**
+	 * Hold the Unused files that are still unused now (F4). Writes only the flag.
+	 *
+	 * @param int[] $ids Media IDs (at most 20).
+	 * @return array{held:int[], skipped:array<int,array{id:int,title:string,reason:string}>, held_bytes:int}
+	 */
+	public function hold( array $ids ): array {
+		$ids     = $this->clean( $ids );
+		$last    = $this->planner->last();
+		$skipped = array();
+		$open    = array();
+		$sizes   = array();
+		foreach ( $ids as $id ) {
+			$row = $last ? $this->store->get( (int) $last['id'], $id ) : null;
+			if ( ! $row || Store::UNUSED !== $row['state'] ) {
+				$skipped[] = $this->skip( $id, __( 'Not Unused in the last scan', 'performant-unused-media' ) );
+			} elseif ( get_post_meta( $id, self::META, true ) ) {
+				$skipped[] = $this->skip( $id, __( 'Already held', 'performant-unused-media' ) );
+			} else {
+				$open[]       = $id;
+				$sizes[ $id ] = $row['size'];
+			}
+		}
+		$held  = array();
+		$bytes = 0;
+		foreach ( $open ? $this->recheck( $open ) : array() as $id => $now ) {
+			if ( Store::UNUSED === $now['state'] ) {
+				update_post_meta( $id, self::META, time() );
+				$held[] = $id;
+				$bytes += $sizes[ $id ];
+			} elseif ( Store::USED === $now['state'] ) {
+				/* translators: %s: where the file is used. */
+				$skipped[] = $this->skip( $id, sprintf( __( 'Now in use: %s', 'performant-unused-media' ), $now['place'] ) );
+			} else {
+				/* translators: %s: why the file cannot be judged. */
+				$skipped[] = $this->skip( $id, sprintf( __( "Can't tell now: %s", 'performant-unused-media' ), Api::cause_text( $now['cause'] ) ) );
+			}
+		}
+		return array(
+			'held'       => $held,
+			'skipped'    => $skipped,
+			'held_bytes' => $bytes,
+		);
+	}
+
+	/**
+	 * Remove the hold flag, nothing else (F5). Always allowed.
+	 *
+	 * @param int[] $ids Media IDs.
+	 * @return array{restored:int[], skipped:array<int,array{id:int,title:string,reason:string}>}
+	 */
+	public function restore( array $ids ): array {
+		$restored = array();
+		$skipped  = array();
+		foreach ( $this->clean( $ids ) as $id ) {
+			if ( metadata_exists( 'post', $id, self::META ) ) {
+				delete_post_meta( $id, self::META );
+				$restored[] = $id;
+			} else {
+				$skipped[] = $this->skip( $id, __( 'Not held', 'performant-unused-media' ) );
+			}
+		}
+		return array(
+			'restored' => $restored,
+			'skipped'  => $skipped,
+		);
+	}
+
+	/**
+	 * Let go of held files the scan found Used (F4). Call until it returns 0.
+	 *
+	 * @param int $scan_id Scan.
+	 * @param int $limit   Most to release.
+	 * @return int How many were released.
+	 */
+	public function release_used( int $scan_id, int $limit ): int {
+		$this->released_titles = array();
+		$ids                   = array_values( array_filter( $this->store->used_held( $scan_id, $limit ), static fn( int $id ): bool => $id > 0 ) );
+		foreach ( $ids as $id ) {
+			$this->released_titles[ $id ] = wp_strip_all_tags( get_the_title( $id ) );
+			delete_post_meta( $id, self::META );
+		}
+		return count( $ids );
+	}
+
+	/**
+	 * Titles from the last release_used() call.
+	 *
+	 * @return string[]
+	 */
+	public function released_titles(): array {
+		return array_values( $this->released_titles );
+	}
+
+	/**
+	 * Distinct positive integers.
+	 *
+	 * @param array<mixed> $ids IDs.
+	 * @return int<1,max>[]
+	 */
+	private function clean( array $ids ): array {
+		return array_values( array_unique( array_filter( array_map( 'intval', $ids ), static fn( int $id ): bool => $id > 0 ) ) );
+	}
+
+	/**
+	 * One skipped entry.
+	 *
+	 * @param int    $id     Media ID.
+	 * @param string $reason Reason.
+	 * @return array{id:int,title:string,reason:string}
+	 */
+	private function skip( int $id, string $reason ): array {
+		return array(
+			'id'     => $id,
+			'title'  => wp_strip_all_tags( get_the_title( $id ) ),
+			'reason' => $reason,
+		);
 	}
 
 	/**
