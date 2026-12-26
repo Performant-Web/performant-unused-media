@@ -8,7 +8,9 @@
 namespace Performant\UnusedMedia;
 
 use Performant\UnusedMedia\Core\Jobs;
+use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Results\Store;
+use Performant\UnusedMedia\Scan\Index;
 use Performant\UnusedMedia\Scan\Planner;
 use WP_Error;
 use WP_REST_Request;
@@ -91,6 +93,7 @@ final class Api {
 				'permission_callback' => $can,
 			)
 		);
+		$this->hold_routes( $can );
 		register_rest_route(
 			self::NAMESPACE,
 			'/items',
@@ -101,7 +104,7 @@ final class Api {
 				'args'                => array(
 					'state'   => array(
 						'type'    => 'string',
-						'enum'    => array( 'all', 'used', 'unused', 'cant_tell' ),
+						'enum'    => array( 'all', 'used', 'unused', 'cant_tell', 'held' ),
 						'default' => 'all',
 					),
 					'orderby' => array(
@@ -122,6 +125,79 @@ final class Api {
 				),
 			)
 		);
+	}
+
+	/**
+	 * The two hold routes.
+	 *
+	 * @param callable $can Permission callback.
+	 */
+	private function hold_routes( callable $can ): void {
+		foreach ( array(
+			'hold'    => array( 'hold', 20 ),
+			'restore' => array( 'restore', 100 ),
+		) as $path => $set ) {
+			register_rest_route(
+				self::NAMESPACE,
+				'/' . $path,
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, $set[0] ),
+					'permission_callback' => $can,
+					'args'                => array(
+						'ids' => array(
+							'type'     => 'array',
+							'required' => true,
+							'minItems' => 1,
+							'maxItems' => $set[1],
+							'items'    => array(
+								'type'    => 'integer',
+								'minimum' => 1,
+							),
+						),
+					),
+				)
+			);
+		}
+	}
+
+	/**
+	 * POST /hold.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function hold( WP_REST_Request $request ) {
+		return $this->hold_action( 'hold', $request );
+	}
+
+	/**
+	 * POST /restore.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function restore( WP_REST_Request $request ) {
+		return $this->hold_action( 'restore', $request );
+	}
+
+	/**
+	 * Run hold or restore unless a scan is rewriting the results.
+	 *
+	 * @param string          $action  hold or restore.
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private function hold_action( string $action, WP_REST_Request $request ) {
+		if ( in_array( $this->planner->status()['state'], array( 'running', 'cancelling' ), true ) ) {
+			return new WP_Error( 'perfum_job_running', __( 'A scan is running. Try again when it has finished.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		try {
+			$holder = new Holder( new Index(), new Store(), $this->planner );
+			return new WP_REST_Response( $holder->$action( (array) $request['ids'] ), 200 );
+		} catch ( \Throwable $e ) {
+			return new WP_Error( 'perfum_database_error', $e->getMessage(), array( 'status' => 500 ) );
+		}
 	}
 
 	/**
@@ -197,6 +273,7 @@ final class Api {
 			'used'      => 0,
 			'unused'    => 0,
 			'cant_tell' => 0,
+			'held'      => 0,
 		);
 		$body  = array(
 			'scan'         => null,
@@ -212,9 +289,11 @@ final class Api {
 		$scan_id = (int) $last['id'];
 		$store   = new Store();
 		$state   = (string) $request['state'];
-		$counts  = $store->counts( $scan_id );
+		$counts  = $store->counts( $scan_id ) + array( 'held' => $store->held_count( $scan_id ) );
 		$total   = (int) $counts[ $state ];
-		$rows    = $store->page( $scan_id, 'all' === $state ? null : $state, 'id' === $request['orderby'] ? 'media_id' : 'size', (string) $request['order'], (int) $request['page'], self::PER_PAGE );
+		$rows    = 'held' === $state
+			? $store->held_page( $scan_id, (int) $request['page'], self::PER_PAGE )
+			: $store->page( $scan_id, 'all' === $state ? null : $state, 'id' === $request['orderby'] ? 'media_id' : 'size', (string) $request['order'], (int) $request['page'], self::PER_PAGE );
 		$places  = $store->places( $scan_id, array_column( $rows, 'media_id' ) );
 		$this->prime( $rows, $places );
 
@@ -242,6 +321,7 @@ final class Api {
 	public static function format_item( array $row, array $places ): array {
 		$id   = (int) $row['media_id'];
 		$file = (string) get_post_meta( $id, '_wp_attached_file', true );
+		$held = (int) get_post_meta( $id, Holder::META, true );
 		$out  = array();
 		foreach ( $places as $place ) {
 			$out[] = array(
@@ -261,6 +341,8 @@ final class Api {
 			'cause_text'   => self::cause_text( (string) $row['cause'] ),
 			'places'       => $out,
 			'places_count' => (int) $row['evidence_count'],
+			'held_at'      => $held ? $held : null,
+			'deletable_at' => $held ? $held + 30 * DAY_IN_SECONDS : null,
 		);
 	}
 
@@ -298,7 +380,7 @@ final class Api {
 	 *
 	 * @param string $cause Cause code.
 	 */
-	private static function cause_text( string $cause ): string {
+	public static function cause_text( string $cause ): string {
 		$last = Jobs::data( Planner::JOB )['last'] ?? array();
 		switch ( $cause ) {
 			case 'incomplete':

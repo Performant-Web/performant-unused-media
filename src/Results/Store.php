@@ -217,6 +217,55 @@ final class Store {
 	}
 
 	/**
+	 * Rows of the scan whose media is held, oldest hold first, then media ID.
+	 *
+	 * @param int $scan_id  Scan.
+	 * @param int $page     1-based.
+	 * @param int $per_page Rows per page.
+	 * @return array<int, array{media_id:int, state:string, size:int, cause:string, evidence_count:int}>
+	 */
+	public function held_page( int $scan_id, int $page, int $per_page ): array {
+		global $wpdb;
+		$table    = Lifecycle::table( 'results' );
+		$per_page = max( 1, $per_page );
+		$offset   = ( max( 1, $page ) - 1 ) * $per_page;
+		$wpdb->suppress_errors( true );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT r.media_id, r.state, r.size, r.cause, r.evidence_count FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d ORDER BY CAST(pm.meta_value AS UNSIGNED) ASC, r.media_id ASC LIMIT %d OFFSET %d", '_perfum_held', $scan_id, $per_page, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB
+		$wpdb->suppress_errors( false );
+		return array_map( array( $this, 'cast_row' ), $rows ? $rows : array() );
+	}
+
+	/**
+	 * How many files of the scan are held.
+	 *
+	 * @param int $scan_id Scan.
+	 */
+	public function held_count( int $scan_id ): int {
+		global $wpdb;
+		$table = Lifecycle::table( 'results' );
+		$wpdb->suppress_errors( true );
+		$n = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d", '_perfum_held', $scan_id ) ); // phpcs:ignore WordPress.DB
+		$wpdb->suppress_errors( false );
+		return (int) $n;
+	}
+
+	/**
+	 * Held files the scan found Used, by media ID ascending.
+	 *
+	 * @param int $scan_id Scan.
+	 * @param int $limit   Most to return.
+	 * @return int[]
+	 */
+	public function used_held( int $scan_id, int $limit ): array {
+		global $wpdb;
+		$table = Lifecycle::table( 'results' );
+		$wpdb->suppress_errors( true );
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT r.media_id FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d AND r.state = %s ORDER BY r.media_id ASC LIMIT %d", '_perfum_held', $scan_id, self::USED, max( 1, $limit ) ) ); // phpcs:ignore WordPress.DB
+		$wpdb->suppress_errors( false );
+		return array_map( 'intval', $ids ? $ids : array() );
+	}
+
+	/**
 	 * One file's row.
 	 *
 	 * @param int $scan_id  Scan.
