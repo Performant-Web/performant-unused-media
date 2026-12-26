@@ -388,6 +388,27 @@
 		} );
 	} );
 
+	var copy = document.getElementById( 'perfum-copy-diagnostics' );
+	if ( copy ) {
+		copy.addEventListener( 'click', function () {
+			var area = document.getElementById( 'perfum-diagnostics' );
+			function done() {
+				wp.a11y.speak( window.perfumText.copied );
+			}
+			if ( navigator.clipboard && navigator.clipboard.writeText ) {
+				navigator.clipboard.writeText( area.value ).then( done );
+				return;
+			}
+			var details = area.closest( 'details' );
+			var wasOpen = details.open;
+			details.open = true;
+			area.select();
+			document.execCommand( 'copy' );
+			details.open = wasOpen;
+			done();
+		} );
+	}
+
 	if ( root.dataset.polling === '1' ) {
 		poll();
 	}

@@ -35,6 +35,13 @@ final class Screen {
 	private string $hook = '';
 
 	/**
+	 * Held count the list already read, to keep the page inside its query budget.
+	 *
+	 * @var int|null
+	 */
+	private ?int $held = null;
+
+	/**
 	 * Set the planner.
 	 *
 	 * @param Planner $planner Scan job.
@@ -102,7 +109,17 @@ final class Screen {
 		} else {
 			$this->results( $last, 'cancelled' === $status['state'] );
 		}
+		$this->diagnostics();
 		echo '</div>';
+	}
+
+	/**
+	 * Collapsed support block with a copy button (SPEC F8). Nothing is sent anywhere.
+	 */
+	private function diagnostics(): void {
+		echo '<details class="perfum-diagnostics"><summary>' . esc_html__( 'Diagnostics', 'performant-unused-media' ) . '</summary>';
+		echo '<p><textarea id="perfum-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( Lifecycle::diagnostics_text( $this->held ) ) . '</textarea></p></details>';
+		echo '<p><button type="button" class="button" id="perfum-copy-diagnostics">' . esc_html__( 'Copy diagnostics', 'performant-unused-media' ) . '</button></p>';
 	}
 
 	/**
@@ -200,6 +217,7 @@ final class Screen {
 		}
 		$table = new ListTable( $last, $tab );
 		$table->prepare_items();
+		$this->held = (int) ( $table->counts()['held'] ?? 0 );
 		$table->show_views();
 		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="tab" value="' . esc_attr( $tab ) . '">';
 		$table->display();
@@ -262,6 +280,7 @@ final class Screen {
 			'downloadCsv'    => __( 'Download the list of deleted files (CSV)', 'performant-unused-media' ),
 			/* translators: 1: the error, 2: titles deleted, 3: titles not deleted */
 			'deleteStopped'  => __( 'Deletion stopped: %1$s. Deleted: %2$s. Not deleted: %3$s.', 'performant-unused-media' ),
+			'copied'         => __( 'Diagnostics copied.', 'performant-unused-media' ),
 			'none'           => __( 'none', 'performant-unused-media' ),
 		);
 	}

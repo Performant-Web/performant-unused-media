@@ -29,6 +29,7 @@ final class Plugin {
 		self::$booted = true;
 
 		Lifecycle::register();
+		add_filter( 'debug_information', array( Lifecycle::class, 'debug_information' ) );
 
 		$planner = new Scan\Planner();
 		$planner->register();

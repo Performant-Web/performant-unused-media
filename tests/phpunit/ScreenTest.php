@@ -132,6 +132,20 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->html();
 	}
 
+	public function test_diagnostics_footer_in_finished_state() {
+		$this->finished_scan( array( array( 'unused', 10 ) ) );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Copy diagnostics', $html );
+		$this->assertStringContainsString( '<textarea id="perfum-diagnostics"', $html );
+	}
+
+	public function test_diagnostics_footer_when_tables_missing() {
+		update_option( Lifecycle::ERROR_OPTION, 'results', false );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Copy diagnostics', $html );
+		$this->assertStringContainsString( '<textarea id="perfum-diagnostics"', $html );
+	}
+
 	public function test_state_1_missing_tables() {
 		update_option( Lifecycle::ERROR_OPTION, 'results' );
 		$html = $this->html();
