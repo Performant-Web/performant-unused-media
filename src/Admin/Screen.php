@@ -7,6 +7,7 @@
 
 namespace Performant\UnusedMedia\Admin;
 
+use Performant\UnusedMedia\Hold\Deleter;
 use Performant\UnusedMedia\Lifecycle;
 use Performant\UnusedMedia\Scan\Planner;
 
@@ -80,7 +81,7 @@ final class Screen {
 		}
 		$status = $this->planner->status();
 		$last   = $this->planner->last();
-		echo '<div class="wrap" id="perfum-screen"';
+		echo '<div class="wrap" id="perfum-screen" data-now="' . (int) time() . '" data-csv-url="' . esc_url( self::csv_url() ) . '"';
 		$running = in_array( $status['state'], array( 'running', 'cancelling' ), true );
 		/* translators: 1: step number, 2: step count, 3: step name, 4: done, 5: total. */
 		printf( ' data-polling="%d" data-step-text="%s" data-stopped-text="%s">', $running ? 1 : 0, esc_attr( __( 'Step %1$d of %2$d: %3$s (%4$d of %5$d)', 'performant-unused-media' ) ), esc_attr__( 'The scan has stopped.', 'performant-unused-media' ) );
@@ -203,6 +204,22 @@ final class Screen {
 		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="tab" value="' . esc_attr( $tab ) . '">';
 		$table->display();
 		echo '</form>';
+		if ( 'held' === $tab && Deleter::has_record() ) {
+			echo '<p><a href="' . esc_url( self::csv_url() ) . '">' . esc_html__( 'Download the record of deleted files (last 90 days, CSV)', 'performant-unused-media' ) . '</a></p>';
+		}
+	}
+
+	/**
+	 * Link to the CSV of deleted files; a download link carries no header, so the nonce rides in the URL.
+	 *
+	 * @param int $since Unix time, 0 for the whole record.
+	 */
+	public static function csv_url( int $since = 0 ): string {
+		$args = array( '_wpnonce' => wp_create_nonce( 'wp_rest' ) );
+		if ( $since > 0 ) {
+			$args['since'] = $since;
+		}
+		return add_query_arg( $args, rest_url( 'performant-unused-media/v1/deleted.csv' ) );
 	}
 
 	/**
@@ -226,6 +243,25 @@ final class Screen {
 			'restored'       => __( '%d files restored.', 'performant-unused-media' ),
 			/* translators: 1: the error, 2: number of files done before it */
 			'failed'         => __( '%1$s %2$d files were done before the error.', 'performant-unused-media' ),
+			/* translators: 1: files checked, 2: files in all */
+			'checking'       => __( 'Checking %1$d of %2$d files…', 'performant-unused-media' ),
+			'notDeleted'     => __( 'Not deleted, and why:', 'performant-unused-media' ),
+			'noneDeletable'  => __( 'No file can be deleted.', 'performant-unused-media' ),
+			/* translators: 1: number of files, 2: their total size */
+			'confirmDelete'  => __( 'Permanently delete %1$d files (%2$s)? Type %1$d to confirm.', 'performant-unused-media' ),
+			'cannotUndo'     => __( 'This cannot be undone.', 'performant-unused-media' ),
+			'panelLabel'     => __( 'Confirm permanent delete', 'performant-unused-media' ),
+			'typeCount'      => __( 'Number of files', 'performant-unused-media' ),
+			'deleteButton'   => __( 'Delete permanently', 'performant-unused-media' ),
+			'cancel'         => __( 'Cancel', 'performant-unused-media' ),
+			/* translators: 1: files done, 2: files in all */
+			'deleting'       => __( 'Deleting %1$d of %2$d…', 'performant-unused-media' ),
+			/* translators: 1: number of files, 2: their total size */
+			'deleted'        => __( 'Deleted %1$d files (%2$s).', 'performant-unused-media' ),
+			'downloadCsv'    => __( 'Download the list of deleted files (CSV)', 'performant-unused-media' ),
+			/* translators: 1: the error, 2: titles deleted, 3: titles not deleted */
+			'deleteStopped'  => __( 'Deletion stopped: %1$s. Deleted: %2$s. Not deleted: %3$s.', 'performant-unused-media' ),
+			'none'           => __( 'none', 'performant-unused-media' ),
 		);
 	}
 

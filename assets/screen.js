@@ -6,6 +6,7 @@
 	}
 	var base = '/performant-unused-media/v1';
 	var busy = false;
+	var pageLoaded = Date.now();
 
 	function buttons( disabled ) {
 		root.querySelectorAll( '[data-perfum-action], .tablenav input[type="submit"], [data-perfum-restore]' ).forEach( function ( b ) {
@@ -14,7 +15,7 @@
 	}
 
 	// One line, or several (an array), in the notice area; kind is error, success or info.
-	function notice( message, kind ) {
+	function notice( message, kind, csv ) {
 		var box = document.getElementById( 'perfum-notice' );
 		var lines = [].concat( message || [] );
 		if ( ! box ) {
@@ -28,6 +29,14 @@
 			p.textContent = line;
 			box.appendChild( p );
 		} );
+		if ( csv ) {
+			var p = document.createElement( 'p' );
+			var a = document.createElement( 'a' );
+			a.href = csv;
+			a.textContent = window.perfumText.downloadCsv;
+			p.appendChild( a );
+			box.appendChild( p );
+		}
 		box.hidden = ! lines.length;
 		if ( lines.length ) {
 			wp.a11y.speak( lines.join( ' ' ) );
@@ -36,7 +45,7 @@
 
 	function fill( text, values ) {
 		return values.reduce( function ( out, v, i ) {
-			return out.replace( '%' + ( i + 1 ) + '$d', v ).replace( '%' + ( i + 1 ) + '$s', v ).replace( '%d', v );
+			return out.split( '%' + ( i + 1 ) + '$d' ).join( v ).split( '%' + ( i + 1 ) + '$s' ).join( v ).replace( '%d', v );
 		}, text );
 	}
 
@@ -110,12 +119,178 @@
 		}
 	}
 
+
+	// Delete permanently (F6): check, typed count, batches, result with the CSV link.
+	function closePanel() {
+		var old = document.getElementById( 'perfum-delete-panel' );
+		if ( old ) {
+			old.remove();
+		}
+	}
+
+	function el( tag, text, attrs ) {
+		var node = document.createElement( tag );
+		node.textContent = text || '';
+		Object.keys( attrs || {} ).forEach( function ( k ) {
+			node.setAttribute( k, attrs[ k ] );
+		} );
+		return node;
+	}
+
+	function startDelete( boxes ) {
+		var text = window.perfumText;
+		var titles = {};
+		var ids = boxes.map( function ( b ) {
+			titles[ b.value ] = b.dataset.title;
+			return parseInt( b.value, 10 );
+		} );
+		var deletable = [];
+		var leftOut = [];
+		var done = 0;
+		if ( ! ids.length || busy ) {
+			return;
+		}
+		busy = true;
+		buttons( true );
+		closePanel();
+		function checkNext() {
+			if ( done >= ids.length ) {
+				busy = false;
+				buttons( false );
+				afterCheck();
+				return;
+			}
+			var chunk = ids.slice( done, done + 20 );
+			notice( fill( text.checking, [ done, ids.length ] ), 'info' );
+			wp.apiFetch( { path: base + '/delete', method: 'POST', data: { ids: chunk, check: true } } ).then( function ( result ) {
+				deletable = deletable.concat( result.deletable );
+				leftOut = leftOut.concat( result.left_out );
+				done += chunk.length;
+				checkNext();
+			}, function ( error ) {
+				busy = false;
+				buttons( false );
+				notice( error.message );
+			} );
+		}
+		function afterCheck() {
+			var lines = [];
+			if ( leftOut.length ) {
+				lines.push( text.notDeleted );
+				leftOut.forEach( function ( f ) {
+					lines.push( f.title + ': ' + f.reason );
+				} );
+			}
+			if ( ! deletable.length ) {
+				lines.push( text.noneDeletable );
+				notice( lines, 'error' );
+				return;
+			}
+			notice( lines, 'warning' );
+			openPanel( deletable, titles );
+		}
+		checkNext();
+	}
+
+	function openPanel( deletable, titles ) {
+		var text = window.perfumText;
+		var count = deletable.length;
+		var bytes = deletable.reduce( function ( sum, f ) {
+			return sum + f.size;
+		}, 0 );
+		var panel = el( 'div', '', { id: 'perfum-delete-panel', role: 'region', 'aria-label': text.panelLabel, class: 'notice notice-warning inline' } );
+		var input = el( 'input', '', { type: 'number', min: '0', id: 'perfum-delete-count', class: 'small-text', 'aria-label': text.typeCount } );
+		var go = el( 'button', text.deleteButton, { type: 'button', class: 'button button-primary' } );
+		var cancel = el( 'button', text.cancel, { type: 'button', class: 'button' } );
+		go.disabled = true;
+		panel.appendChild( el( 'p', fill( text.confirmDelete, [ count, formatSize( bytes ) ] ) ) );
+		panel.appendChild( el( 'p', text.cannotUndo ) );
+		var row = el( 'p' );
+		[ input, document.createTextNode( ' ' ), go, document.createTextNode( ' ' ), cancel ].forEach( function ( n ) {
+			row.appendChild( n );
+		} );
+		panel.appendChild( row );
+		var form = root.querySelector( 'form' );
+		form.parentNode.insertBefore( panel, form );
+		input.addEventListener( 'input', function () {
+			go.disabled = input.value.trim() !== String( count );
+		} );
+		panel.addEventListener( 'keydown', function ( event ) {
+			if ( event.key === 'Escape' ) {
+				closePanel();
+			}
+		} );
+		cancel.addEventListener( 'click', closePanel );
+		go.addEventListener( 'click', function () {
+			if ( ! go.disabled ) {
+				closePanel();
+				runDelete( deletable.map( function ( f ) {
+					return f.id;
+				} ), count, titles );
+			}
+		} );
+		input.focus();
+		wp.a11y.speak( panel.querySelector( 'p' ).textContent );
+	}
+
+	function runDelete( ids, count, titles ) {
+		var text = window.perfumText;
+		var since = Math.floor( parseInt( root.dataset.now, 10 ) + ( Date.now() - pageLoaded ) / 1000 );
+		var csv = root.dataset.csvUrl + '&since=' + since;
+		var deleted = [];
+		var skipped = [];
+		var bytes = 0;
+		busy = true;
+		buttons( true );
+		function titleOf( id ) {
+			return titles[ id ] || String( id );
+		}
+		function finish( error ) {
+			var lines = [ fill( text.deleted, [ deleted.length, formatSize( bytes ) ] ) ];
+			skipped.forEach( function ( s ) {
+				lines.push( s.title + ': ' + s.reason );
+			} );
+			if ( error ) {
+				var left = ids.filter( function ( id ) {
+					return deleted.indexOf( id ) < 0;
+				} ).map( titleOf );
+				lines = [ fill( text.deleteStopped, [ error.message, deleted.map( titleOf ).join( ', ' ) || text.none, left.join( ', ' ) || text.none ] ) ];
+			}
+			if ( deleted.length > 0 ) {
+				window.sessionStorage.setItem( 'perfumResult', JSON.stringify( { lines: lines, kind: error ? 'error' : 'success', csv: csv } ) );
+				window.location.reload();
+				return;
+			}
+			notice( lines, error ? 'error' : 'success', csv );
+			busy = false;
+			buttons( false );
+		}
+		function next( offset ) {
+			notice( fill( text.deleting, [ deleted.length, count ] ), 'info' );
+			wp.apiFetch( { path: base + '/delete', method: 'POST', data: { ids: ids, confirm: count, offset: offset } } ).then( function ( result ) {
+				result.deleted.forEach( function ( d ) {
+					deleted.push( d.id );
+				} );
+				skipped = skipped.concat( result.skipped );
+				bytes += result.deleted_bytes;
+				if ( result.error ) {
+					finish( result.error );
+				} else if ( result.next === null ) {
+					finish( null );
+				} else {
+					next( result.next );
+				}
+			}, finish );
+		}
+		next( 0 );
+	}
+
 	// Show the result of the action that reloaded the page.
 	var stored = window.sessionStorage.getItem( 'perfumResult' );
 	if ( stored ) {
 		window.sessionStorage.removeItem( 'perfumResult' );
 		var result = JSON.parse( stored );
-		notice( result.lines, result.kind );
+		notice( result.lines, result.kind, result.csv );
 	}
 
 	root.addEventListener( 'submit', function ( event ) {
@@ -123,8 +298,11 @@
 		var second = event.submitter && event.submitter.id === 'doaction2';
 		var select = form.querySelector( 'select[name="' + ( second ? 'action2' : 'action' ) + '"]' );
 		event.preventDefault();
-		if ( select && ( select.value === 'hold' || select.value === 'restore' ) ) {
-			confirmAndRun( select.value, [].slice.call( form.querySelectorAll( 'input[name="ids[]"]:checked' ) ) );
+		var checked = [].slice.call( form.querySelectorAll( 'input[name="ids[]"]:checked' ) );
+		if ( select && select.value === 'delete' ) {
+			startDelete( checked );
+		} else if ( select && ( select.value === 'hold' || select.value === 'restore' ) ) {
+			confirmAndRun( select.value, checked );
 		}
 	} );
 

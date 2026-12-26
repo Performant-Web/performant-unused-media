@@ -330,4 +330,41 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->html();
 		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
 	}
+
+	public function test_delete_bulk_action_only_on_held_tab() {
+		$ids = $this->finished_scan( array( array( 'unused', 100 ), array( 'unused', 200 ) ) );
+		update_post_meta( $ids[1], '_perfum_held', 1700000000 );
+		foreach ( array( 'all', 'unused', 'used', 'cant_tell' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$this->assertStringNotContainsString( 'Delete permanently', $this->html(), $tab );
+		}
+		$_GET['tab'] = 'held';
+		$html        = $this->html();
+		$this->assertStringContainsString( '<option value="delete">Delete permanently…</option>', $html );
+		$this->assertStringContainsString( '<option value="restore">Restore</option>', $html );
+	}
+
+	public function test_record_link_only_when_record_has_rows_and_carries_nonce() {
+		$ids         = $this->finished_scan( array( array( 'unused', 100 ) ) );
+		$_GET['tab'] = 'held';
+		update_post_meta( $ids[0], '_perfum_held', 1700000000 );
+		$this->assertStringNotContainsString( 'Download the record of deleted files', $this->html() );
+		global $wpdb;
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			Lifecycle::table( 'deleted' ),
+			array(
+				'media_id'   => 999,
+				'file_name'  => 'gone.png',
+				'size'       => 5,
+				'held_at'    => gmdate( 'Y-m-d H:i:s' ),
+				'deleted_at' => gmdate( 'Y-m-d H:i:s' ),
+				'user_id'    => 1,
+			)
+		);
+		$html = $this->html();
+		$this->assertStringContainsString( 'Download the record of deleted files (last 90 days, CSV)', $html );
+		$this->assertMatchesRegularExpression( '/deleted\.csv[^"]*_wpnonce=[a-f0-9]+/', $html );
+		$_GET['tab'] = 'all';
+		$this->assertStringNotContainsString( 'Download the record of deleted files', $this->html() );
+	}
 }

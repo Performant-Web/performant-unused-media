@@ -154,6 +154,15 @@ final class Deleter {
 	}
 
 	/**
+	 * Whether the record keeps any row (the Held tab offers its CSV then).
+	 */
+	public static function has_record(): bool {
+		global $wpdb;
+		$table = Lifecycle::table( 'deleted' );
+		return (bool) $wpdb->get_var( "SELECT id FROM {$table} LIMIT 1" ); // phpcs:ignore WordPress.DB
+	}
+
+	/**
 	 * The CSV of deleted files, formula characters neutralised.
 	 *
 	 * @param int $since Unix time; 0 for every kept row.
