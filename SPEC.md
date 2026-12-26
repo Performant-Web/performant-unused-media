@@ -145,6 +145,7 @@ What v0.1 does, all of it free.
    - [ ] Given the re-scan passes for 7 files, then the screen shows "Permanently delete 7 files (2.1 MB)? Type 7 to confirm." and nothing is deleted until 7 is typed.
    - [ ] Given the confirmation, then each file is deleted with `wp_delete_attachment` (sizes and meta included) in batches, and a CSV of the deleted files (ID, file name, size, held date, deleted date, user) is offered for download.
    - [ ] Given the user lacks `delete_posts` for an attachment (`delete_post` capability), then that file is skipped with a message.
+   - [ ] Given the folder of a held file is not writable, then that file is skipped with "The uploads folder is not writable, so this file was kept."; its entry, file and hold stay, and it is not in the CSV (provisional, #76).
    - [ ] Given a delete batch fails midway, then the screen lists what was deleted and what remains, and the CSV holds what was deleted.
 7. **F7 The list.** Tabs: All, Used, Unused, Can't tell, Held.
    - [ ] Given a scan, then each tab shows its count; "Unused" shows the total disk space, sizes included.

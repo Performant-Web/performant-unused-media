@@ -148,6 +148,47 @@ class DeleterTest extends DeleteCase {
 		$this->assertCount( 0, $this->check_ids( $ids )['deletable'] );
 	}
 
+	public function test_a_file_in_an_unwritable_folder_is_kept_with_its_entry_and_flag(): void {
+		$ids     = $this->held( 2 );
+		$files   = $this->files( $ids[0] );
+		$flag    = get_post_meta( $ids[0], '_perfum_held', true );
+		$deleter = $this->unwritable_deleter();
+		$res     = $deleter->delete( $ids, 0 );
+		$this->assertSame( array(), $res['deleted'] );
+		$this->assertCount( 2, $res['skipped'] );
+		$this->assertSame( 'The uploads folder is not writable, so this file was kept.', $res['skipped'][0]['reason'] );
+		$this->assertArrayNotHasKey( 'error', $res );
+		$this->assertNotNull( get_post( $ids[0] ) );
+		$this->assertSame( $flag, get_post_meta( $ids[0], '_perfum_held', true ) );
+		foreach ( $files as $path ) {
+			$this->assertFileExists( $path );
+		}
+		$this->assertSame( 0, $this->record_count() );
+		$this->assertCount( 0, $deleter->check( $ids )['deletable'] );
+	}
+
+	/**
+	 * Scan, hold and restore have no writable check to fail: they only read files and set a meta flag.
+	 * This pins that they succeed and leave every file byte for byte as it was.
+	 */
+	public function test_scan_hold_and_restore_succeed_and_write_nothing_to_uploads(): void {
+		$ids    = $this->media( 3 );
+		$hashes = array();
+		foreach ( $ids as $id ) {
+			foreach ( $this->files( $id ) as $path ) {
+				$hashes[ $path ] = md5_file( $path );
+			}
+		}
+		$this->scan();
+		$hold = $this->call( '/hold', $ids );
+		$this->assertCount( 3, $hold->get_data()['held'], wp_json_encode( $hold->get_data() ) );
+		$restore = $this->call( '/restore', $ids );
+		$this->assertCount( 3, $restore->get_data()['restored'], wp_json_encode( $restore->get_data() ) );
+		foreach ( $hashes as $path => $hash ) {
+			$this->assertSame( $hash, md5_file( $path ), $path );
+		}
+	}
+
 	private function deleter(): \Performant\UnusedMedia\Hold\Deleter {
 		$store   = new \Performant\UnusedMedia\Results\Store();
 		$planner = new \Performant\UnusedMedia\Scan\Planner();

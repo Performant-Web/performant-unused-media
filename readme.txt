@@ -23,6 +23,7 @@ No. A held file stays where it is and keeps loading on your site. WordPress's ow
 
 = 0.1.0 =
 * In development.
+* Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
 * Copy diagnostics says when the copy fails, and falls back to select-and-copy when the clipboard refuses.
 * The list's Apply button warns when no file is ticked; pressing Enter in the page-number box goes to that page.
 * Diagnostics block in Site Health → Info and a "Copy diagnostics" button on Media → Unused Media. It holds versions, builders and scan counts, never file names.
