@@ -56,7 +56,8 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'id', 'media_id', 'file_name', 'size', 'held_at', 'deleted_at', 'user_id' ), $this->columns( 'deleted' ) );
 		$this->assertSame( array( 'PRIMARY', 'deleted_at' ), $this->keys( 'deleted' ) );
 		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
-		$this->assertArrayNotHasKey( Lifecycle::VERSION_OPTION, wp_load_alloptions( true ) );
+		// Read on every admin load by maybe_upgrade(): autoloaded, so it adds no query (SPEC §10).
+		$this->assertArrayHasKey( Lifecycle::VERSION_OPTION, wp_load_alloptions( true ) );
 	}
 
 	public function test_install_is_idempotent() {

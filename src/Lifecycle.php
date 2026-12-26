@@ -78,7 +78,7 @@ final class Lifecycle {
 			return;
 		}
 		delete_option( self::ERROR_OPTION );
-		update_option( self::VERSION_OPTION, self::DB_VERSION, false );
+		update_option( self::VERSION_OPTION, self::DB_VERSION, true );
 	}
 
 	/**
