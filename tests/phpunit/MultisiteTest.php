@@ -36,8 +36,29 @@ class MultisiteTest extends DeleteCase {
 			$this->drop_site_tables();
 			restore_current_blog();
 		}
+		$left        = $this->tables_left();
 		$this->sites = array();
 		parent::tear_down();
+		$this->assertSame( array(), $left, 'Tables left behind by the created sites.' );
+	}
+
+	/**
+	 * Our tables that still exist for the sites this test created.
+	 *
+	 * @return string[]
+	 */
+	private function tables_left(): array {
+		global $wpdb;
+		$left = array();
+		foreach ( $this->sites as $site ) {
+			foreach ( Lifecycle::TABLES as $short ) {
+				$name = $wpdb->get_blog_prefix( $site ) . 'perfum_' . $short;
+				if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $name ) ) ) ) { // phpcs:ignore WordPress.DB
+					$left[] = $name;
+				}
+			}
+		}
+		return $left;
 	}
 
 	private function require_multisite(): void {
