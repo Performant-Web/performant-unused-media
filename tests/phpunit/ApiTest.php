@@ -299,4 +299,35 @@ class ApiTest extends WP_UnitTestCase {
 		$this->assertNull( perfum_is_used( 3 ) );
 		$this->assertNull( perfum_is_used( 99 ) );
 	}
+
+	public function test_schedule_sets_weekly_then_off() {
+		$res = $this->schedule( 'weekly' );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( 'weekly', $res->get_data()['interval'] );
+		$this->assertNotNull( $res->get_data()['next_run'] );
+		$this->assertNotFalse( wp_next_scheduled( 'perfum_scheduled_scan' ) );
+		$res = $this->schedule( 'off' );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertNull( $res->get_data()['next_run'] );
+		$this->assertFalse( wp_next_scheduled( 'perfum_scheduled_scan' ) );
+	}
+
+	public function test_schedule_rejects_unknown_interval() {
+		$this->assertSame( 400, $this->schedule( 'hourly' )->get_status() );
+		$this->assertFalse( wp_next_scheduled( 'perfum_scheduled_scan' ) );
+	}
+
+	public function test_schedule_refuses_editor_and_subscriber() {
+		foreach ( array( 'editor', 'subscriber' ) as $role ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+			$this->assertSame( 403, $this->schedule( 'daily' )->get_status(), $role );
+			$this->assertFalse( wp_next_scheduled( 'perfum_scheduled_scan' ), $role );
+		}
+	}
+
+	private function schedule( string $interval ) {
+		$request = new WP_REST_Request( 'POST', '/performant-unused-media/v1/schedule' );
+		$request->set_body_params( array( 'interval' => $interval ) );
+		return $this->server->dispatch( $request );
+	}
 }

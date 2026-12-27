@@ -12,6 +12,7 @@ use Performant\UnusedMedia\Core\Jobs;
 use Performant\UnusedMedia\Lifecycle;
 use Performant\UnusedMedia\Results\Store;
 use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Scan\Schedule;
 use WP_UnitTestCase;
 
 /**
@@ -414,5 +415,49 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/deleted\.csv[^"]*_wpnonce=[a-f0-9]+/', $html );
 		$_GET['tab'] = 'all';
 		$this->assertStringNotContainsString( 'Download the record of deleted files', $this->html() );
+	}
+
+	public function test_schedule_select_shows_stored_interval_and_next_run() {
+		( new Schedule( new Planner( array() ) ) )->set( 'weekly' );
+		$html = $this->html();
+		$this->assertStringContainsString( 'Scan automatically', $html );
+		$this->assertMatchesRegularExpression( '/<option value="weekly"\s+selected=/', $html );
+		$this->assertStringContainsString( 'id="perfum-schedule-save"', $html );
+		$this->assertStringContainsString( 'Next automatic scan: ', $html );
+		( new Schedule( new Planner( array() ) ) )->clear();
+	}
+
+	public function test_schedule_texts_for_each_result() {
+		$expected = array(
+			'running'        => 'did not start because a scan was already running.',
+			'failed'         => 'did not start because the last scan failed. Choose Resume to finish it.',
+			'tables_missing' => "did not start because the plugin's tables are missing.",
+		);
+		foreach ( $expected as $result => $text ) {
+			$lines = Screen::schedule_lines(
+				array(
+					'interval'    => 'daily',
+					'next_run'    => time() + 60,
+					'last_run'    => time() - 60,
+					'last_result' => $result,
+					'overdue'     => false,
+				)
+			);
+			$this->assertStringContainsString( 'Last automatic scan: ', implode( ' ', $lines ) );
+			$this->assertStringContainsString( $text, implode( ' ', $lines ), $result );
+		}
+	}
+
+	public function test_schedule_overdue_text_and_off_shows_none() {
+		$lines = Screen::schedule_lines( array( 'interval' => 'daily', 'next_run' => null, 'last_run' => time() - 9, 'last_result' => 'started', 'overdue' => true ) ); // phpcs:ignore
+		$this->assertStringContainsString( "WordPress's scheduler has not run on this site since", implode( ' ', $lines ) );
+		$this->assertStringContainsString( 'the automatic scan is waiting. Scan still works.', implode( ' ', $lines ) );
+		$off = Screen::schedule_lines( array( 'interval' => 'off', 'next_run' => null, 'last_run' => 0, 'last_result' => '', 'overdue' => false ) ); // phpcs:ignore
+		$this->assertSame( array(), $off );
+	}
+
+	public function test_schedule_control_absent_when_tables_missing() {
+		update_option( Lifecycle::ERROR_OPTION, 'results', false );
+		$this->assertStringNotContainsString( 'perfum-schedule-save', $this->html() );
 	}
 }

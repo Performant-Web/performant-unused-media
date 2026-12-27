@@ -17,6 +17,7 @@ const REST: string[] = [
 	'/performant-unused-media/v1/scan/cancel',
 	'/performant-unused-media/v1/scan/resume',
 	'/performant-unused-media/v1/status',
+	'/performant-unused-media/v1/schedule',
 	'/performant-unused-media/v1/hold',
 	'/performant-unused-media/v1/restore',
 	'/performant-unused-media/v1/delete',

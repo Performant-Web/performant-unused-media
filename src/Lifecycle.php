@@ -207,6 +207,7 @@ final class Lifecycle {
 			$scan['when'],
 			$scan['counts'],
 			(string) Hold\Deleter::hold_days(),
+			self::schedule_text(),
 		);
 		return array_combine( self::labels(), $values );
 	}
@@ -229,7 +230,25 @@ final class Lifecycle {
 			__( 'Last scan', 'performant-unused-media' ),
 			__( 'Counts', 'performant-unused-media' ),
 			__( 'Hold days', 'performant-unused-media' ),
+			__( 'Scan automatically', 'performant-unused-media' ),
 		);
+	}
+
+	/**
+	 * The automatic scan: interval, last run and next run.
+	 */
+	private static function schedule_text(): string {
+		$status = ( new Scan\Schedule( new Scan\Planner() ) )->status();
+		$names  = array(
+			'off'    => __( 'Off', 'performant-unused-media' ),
+			'daily'  => __( 'Daily', 'performant-unused-media' ),
+			'weekly' => __( 'Weekly', 'performant-unused-media' ),
+		);
+		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		$last   = $status['last_run'] > 0 ? (string) wp_date( $format, $status['last_run'] ) : __( 'never', 'performant-unused-media' );
+		$next   = null !== $status['next_run'] ? (string) wp_date( $format, $status['next_run'] ) : __( 'none', 'performant-unused-media' );
+		/* translators: 1: Off, Daily or Weekly, 2: date of the last run or "never", 3: date of the next run or "none" */
+		return sprintf( __( '%1$s; last run: %2$s; next run: %3$s', 'performant-unused-media' ), $names[ $status['interval'] ], $last, $next );
 	}
 
 	/**
