@@ -41,6 +41,37 @@ class HolderTest extends HoldCase {
 		$this->assertFileExists( $file );
 	}
 
+	public function test_held_files_keep_their_url_and_bytes(): void {
+		$ids     = $this->media( 12 );
+		$uploads = wp_get_upload_dir();
+		$before  = array();
+		foreach ( $ids as $id ) {
+			$path          = $uploads['basedir'] . '/' . get_post_meta( $id, '_wp_attached_file', true );
+			$before[ $id ] = array( $path, md5_file( $path ) );
+		}
+		$this->scan();
+		$this->assertCount( 12, $this->call( '/hold', $ids )->get_data()['held'] );
+		foreach ( $ids as $id ) {
+			list( $path, $hash ) = $before[ $id ];
+			$url                 = wp_get_attachment_url( $id );
+			$this->assertStringStartsWith( $uploads['baseurl'] . '/', $url );
+			$this->assertSame( $path, $uploads['basedir'] . substr( $url, strlen( $uploads['baseurl'] ) ) );
+			$this->assertFileExists( $path );
+			$this->assertSame( $hash, md5_file( $path ) );
+		}
+	}
+
+	public function test_a_file_gone_since_the_scan_is_cant_tell_now(): void {
+		list( $id ) = $this->media( 1 );
+		$this->scan();
+		$this->assertSame( 'unused', $this->row( $id )['state'] );
+		$this->missing = array( $id );
+		$data          = $this->call( '/hold', array( $id ) )->get_data();
+		$this->assertSame( array(), $data['held'] );
+		$this->assertStringStartsWith( "Can't tell now: ", $data['skipped'][0]['reason'] );
+		$this->assertFalse( metadata_exists( 'post', $id, '_perfum_held' ) );
+	}
+
 	public function test_used_cant_tell_and_edited_are_skipped(): void {
 		list( $used, $cant, $edited, $free ) = $this->media( 4 );
 		RefPhase::$ids                       = array( $used );
@@ -103,5 +134,19 @@ class HolderTest extends HoldCase {
 		$this->assertSame( 3, $data['counts']['held'] );
 		$all = $this->call( '/items', array(), 'GET' )->get_data();
 		$this->assertNotNull( $all['items'][0]['held_at'] );
+	}
+
+	public function test_deletable_at_follows_the_hold_days_filter(): void {
+		list( $id ) = $this->media( 1 );
+		$this->scan();
+		update_post_meta( $id, '_perfum_held', 1000 );
+		$days = static function () {
+			return 45;
+		};
+		add_filter( 'perfum_hold_days', $days );
+		$data = $this->call( '/items', array( 'state' => 'held' ), 'GET' )->get_data();
+		remove_filter( 'perfum_hold_days', $days );
+		$this->assertSame( 1000, $data['items'][0]['held_at'] );
+		$this->assertSame( 1000 + 45 * DAY_IN_SECONDS, $data['items'][0]['deletable_at'] );
 	}
 }
