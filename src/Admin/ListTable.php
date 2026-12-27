@@ -161,7 +161,32 @@ final class ListTable extends WP_List_Table {
 			$current        = $slug === $this->tab ? ' class="current" aria-current="page"' : '';
 			$views[ $slug ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $url ), $current, esc_html( $label ), (int) ( $counts[ $slug ] ?? 0 ) );
 		}
+		$views['orphans'] = self::orphans_link( 'orphans' === $this->tab, 'held' !== $this->tab );
 		return $views;
+	}
+
+	/**
+	 * The fifth view, "No media entry (n)"; no count before a listing exists.
+	 *
+	 * @param bool $current    This view is the one shown.
+	 * @param bool $with_count Read the count. The Held tab leaves it out: its page is at the 15-query limit (SPEC §10).
+	 */
+	public static function orphans_link( bool $current, bool $with_count = true ): string {
+		$url   = add_query_arg(
+			array(
+				'page' => 'performant-unused-media',
+				'tab'  => 'orphans',
+			),
+			admin_url( 'upload.php' )
+		);
+		$count = $with_count ? OrphanTable::count() : null;
+		return sprintf(
+			'<a href="%s"%s>%s%s</a>',
+			esc_url( $url ),
+			$current ? ' class="current" aria-current="page"' : '',
+			esc_html__( 'No media entry', 'performant-unused-media' ),
+			null === $count ? '' : ' <span class="count">(' . (int) $count . ')</span>'
+		);
 	}
 
 	/**

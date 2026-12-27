@@ -13,11 +13,17 @@ Finds media files nothing on your site uses, shows the proof for each, and holds
 
 Performant Unused Media is in development and not yet released.
 
+* Lists files in the uploads year and month folders that have no media entry, and where each is used. It only lists them: nothing there can be held or deleted.
+
 == Frequently Asked Questions ==
 
 = Is a held file moved to the trash? =
 
 No. A held file stays where it is and keeps loading on your site. WordPress's own media trash is off unless the MEDIA_TRASH constant is set to true, and this plugin does not use it. A held file is deleted only when you choose to, and only after it has been held for 30 days.
+
+= Can it delete files that have no media entry? =
+
+No. It only lists the files in the uploads year and month folders that no media entry owns, and where each is used. Nothing in that list can be held or deleted.
 
 = Does the automatic scan hold or delete anything? =
 
