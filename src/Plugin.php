@@ -39,6 +39,9 @@ final class Plugin {
 			( new Admin\Screen( $planner ) )->register();
 		}
 		add_action( Core\Jobs::HOOK, array( Core\Jobs::class, 'run_step' ) );
+		if ( Admin\NetworkScreen::enabled() ) {
+			( new Admin\NetworkScreen( $planner ) )->register();
+		}
 		self::register_privacy( $planner );
 
 		/**

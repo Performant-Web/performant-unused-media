@@ -39,6 +39,10 @@ final class Lifecycle {
 	public static function deactivate(): void {
 		Core\Jobs::unschedule( 'scan' );
 		( new Scan\Schedule( new Scan\Planner() ) )->clear();
+		if ( is_multisite() ) {
+			// The network scan's queue is on the main site; its state option stays.
+			Admin\NetworkScreen::unschedule();
+		}
 	}
 
 	/**
