@@ -192,7 +192,7 @@ class MultisiteTest extends DeleteCase {
 		switch_to_blog( $site );
 		$this->admin_here();
 
-		$this->assertSame( array( 'results', 'evidence', 'deleted' ), Lifecycle::verify() );
+		$this->assertSame( array( 'results', 'evidence', 'deleted', 'orphans' ), Lifecycle::verify() );
 		$this->assertStringContainsString( 'could not create its database tables', $this->screen_html() );
 		$res = $this->call( '/scan', array() );
 		$this->assertSame( 500, $res->get_status() );

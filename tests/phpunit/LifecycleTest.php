@@ -55,9 +55,22 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'PRIMARY', 'media' ), $this->keys( 'evidence' ) );
 		$this->assertSame( array( 'id', 'media_id', 'file_name', 'size', 'held_at', 'deleted_at', 'user_id' ), $this->columns( 'deleted' ) );
 		$this->assertSame( array( 'PRIMARY', 'deleted_at' ), $this->keys( 'deleted' ) );
-		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
 		// Read on every admin load by maybe_upgrade(): autoloaded, so it adds no query (SPEC §10).
 		$this->assertArrayHasKey( Lifecycle::VERSION_OPTION, wp_load_alloptions( true ) );
+	}
+
+	public function test_orphans_table_is_created_verified_and_upgraded() {
+		global $wpdb;
+		Lifecycle::install();
+		$this->assertSame( array( 'id', 'scan_id', 'path', 'size', 'modified', 'state', 'cause', 'places', 'places_count' ), $this->columns( 'orphans' ) );
+		$this->assertSame( array( 'PRIMARY', 'state', 'path' ), $this->keys( 'orphans' ) );
+		$wpdb->query( 'DROP TABLE ' . Lifecycle::table( 'orphans' ) ); // phpcs:ignore WordPress.DB
+		$this->assertSame( array( 'orphans' ), Lifecycle::verify() );
+		update_option( Lifecycle::VERSION_OPTION, '1' );
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_install_is_idempotent() {
@@ -95,7 +108,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		add_post_meta( $id, '_perfum_held', '1' );
 		Lifecycle::deactivate();
 		$this->assertSame( array(), Lifecycle::verify() );
-		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
 		$this->assertSame( '1', get_post_meta( $id, '_perfum_held', true ) );
 	}
 
@@ -121,7 +134,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( $wpdb->base_prefix . $blog . '_perfum_results', Lifecycle::table( 'results' ) );
 		$this->assertSame( array(), Lifecycle::verify() );
 		restore_current_blog();
-		$this->assertSame( array( 'results', 'evidence', 'deleted' ), Lifecycle::verify() );
+		$this->assertSame( array( 'results', 'evidence', 'deleted', 'orphans' ), Lifecycle::verify() );
 		switch_to_blog( $blog );
 		$this->drop_all();
 		restore_current_blog();
