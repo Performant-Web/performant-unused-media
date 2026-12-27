@@ -32,6 +32,12 @@ class WooCommerceTest extends WP_UnitTestCase {
 		return self::factory()->post->create( array_merge( $defaults, $args ) );
 	}
 
+	private function set_title( int $post_id, string $title ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, array( 'post_title' => $title ), array( 'ID' => $post_id ) ); // phpcs:ignore WordPress.DB
+		clean_post_cache( $post_id );
+	}
+
 	private function woo(): WooCommerce {
 		return new WooCommerce( new Index(), new Store() );
 	}
@@ -58,6 +64,8 @@ class WooCommerceTest extends WP_UnitTestCase {
 				'post_title'  => 'Mug - Red',
 			)
 		);
+		// With WooCommerce loaded (WOOCOMMERCE=on) the stored variation title comes back as the parent's ("Mug"), so set it directly (#64).
+		$this->set_title( $variation, 'Mug - Red' );
 		update_post_meta( $variation, '_thumbnail_id', $b );
 		$term = self::factory()->term->create(
 			array(
