@@ -317,14 +317,14 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 | F10 (**v0.2**), Must never 1, 2, 3 | PHPUnit `NoAutoActionTest` | After a scheduled scan, no hold flag is set and no file is deleted, on any route or hook |
 | F11 (**v0.2**) | PHPUnit multisite `NetworkScanTest`; Playwright `network.spec` | Super admin only; one subsite scanned at a time in its own context; each subsite keeps its own results; a failing subsite does not stop the others; hold and delete are absent on the network screen |
 | §14 (**v0.2**) | PHPUnit `LifecycleTest` (extended) | Uninstall removes the orphan table, the schedule option and the scheduled step, or keeps the table when "Keep data" is ticked |
-
-Edge cases to test for v0.2: an `uploads` folder with 100,000 files; a file whose name has spaces or non-Latin characters; a symlink inside `uploads` (not followed); a folder that cannot be read; a file created during the listing; a file with no media entry that a post uses (an FTP upload); a scheduled scan that comes due while a manual scan runs; the scheduler disabled by the host; a site deleted during a network scan; a network of 500 sites.
 | Must never 1, 2, 3 | PHPUnit `NeverDeleteTest` | Across all routes, no file is deleted without a count, below 30 days, or when referenced |
 | Must never 5, 6 | PHPUnit `FilesUntouchedTest` | A hash of every file in `uploads` before and after a scan, hold and restore is equal; other plugins' folders are never read for deletion |
 | Must never 8 | PHPUnit `FrontendBudgetTest` | No asset and no query on a front-end page |
 | §14 | PHPUnit `LifecycleTest` | Deactivate keeps data; uninstall removes tables, options and flags, or keeps them when ticked |
 
 Edge cases to test: a library of 0 files; a file used only in a trashed post; two entries for the same file; a file name with spaces and non-Latin characters; a very large post (over 1 MB of content); a meta value that is serialized, JSON, or a corrupt string; a file used in a widget and a theme mod only; a WooCommerce variation image only; a file that is a PDF; a user with `upload_files` but not `manage_options`; a scan started twice (one lock); a post edited during a scan; multisite subsite; the `uploads` folder not writable; WooCommerce inactive.
+
+Edge cases to test for v0.2: an `uploads` folder with 100,000 files; a file whose name has spaces or non-Latin characters; a symlink inside `uploads` (not followed); a folder that cannot be read; a file created during the listing; a file with no media entry that a post uses (an FTP upload); a scheduled scan that comes due while a manual scan runs; the scheduler disabled by the host; a site deleted during a network scan; a network of 500 sites.
 
 ## 13. Privacy, security and outside connections
 
