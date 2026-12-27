@@ -9,18 +9,15 @@ namespace Performant\UnusedMedia\Tests;
 
 use Performant\UnusedMedia\Admin\NetworkScreen;
 use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Tests\Fixtures\LargeNetwork;
 use WP_UnitTestCase;
+
+require_once __DIR__ . '/Fixtures/LargeNetwork.php';
 
 /**
  * Menu, capability, rows, states and query budget of the network page.
  */
 class NetworkScreenTest extends WP_UnitTestCase {
-
-	/**
-	 * Queries the page makes besides its per-site ones: the site count, the site list, the user and
-	 * capability reads, and the options the table header reads.
-	 */
-	private const FIXED_OVERHEAD = 25;
 
 	public function set_up() {
 		parent::set_up();
@@ -163,7 +160,7 @@ class NetworkScreenTest extends WP_UnitTestCase {
 		$before = get_num_queries();
 		$this->page( 1 );
 		$used = get_num_queries() - $before;
-		$this->assertLessThanOrEqual( 3 * 20 + self::FIXED_OVERHEAD, $used );
+		$this->assertLessThanOrEqual( 3 * 20 + LargeNetwork::FIXED_OVERHEAD, $used );
 	}
 
 	public function test_a_single_site_adds_no_network_menu(): void {

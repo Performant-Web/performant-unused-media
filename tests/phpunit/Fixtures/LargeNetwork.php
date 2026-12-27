@@ -13,6 +13,12 @@ namespace Performant\UnusedMedia\Tests\Fixtures;
 final class LargeNetwork {
 
 	/**
+	 * Queries the network page makes besides its per-site ones: the site count, the site list, the user
+	 * and capability reads, and the options the table header reads. NetworkScreenTest uses it too.
+	 */
+	public const FIXED_OVERHEAD = 25;
+
+	/**
 	 * Blog IDs this fixture created.
 	 *
 	 * @var int[]

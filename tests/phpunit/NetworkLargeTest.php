@@ -2,8 +2,7 @@
 /**
  * The network page and the network runner on a 500-subsite network (SPEC §10 v0.2, P3, P15).
  *
- * Run in the dev stack's multisite: vendor/bin/phpunit --group large --filter NetworkLargeTest
- * (phpunit.xml.dist leaves the group out).
+ * Run in the dev stack's multisite with bin/check --large (phpunit.xml.dist leaves the group out).
  *
  * @package Performant\UnusedMedia
  */
@@ -29,9 +28,6 @@ class NetworkLargeTest extends WP_UnitTestCase {
 
 	/** Subsites the fixture creates, on top of the main site. */
 	private const SITES = 500;
-
-	/** Queries the page makes besides its per-site ones (the same figure NetworkScreenTest uses). */
-	private const FIXED_OVERHEAD = 25;
 
 	/**
 	 * The subsites of this test; removed in tear_down.
@@ -109,6 +105,20 @@ class NetworkLargeTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Rows in the table body of a rendered page.
+	 *
+	 * @param string $html Page markup.
+	 */
+	private function rows_listed( string $html ): int {
+		$start = strpos( $html, '<tbody' );
+		$end   = strpos( $html, '</tbody>', (int) $start );
+		if ( false === $start || false === $end ) {
+			return 0;
+		}
+		return substr_count( substr( $html, $start, $end - $start ), '<tr' );
+	}
+
+	/**
 	 * Every live site's ID, in the order the runner queues them.
 	 *
 	 * @return int[]
@@ -159,14 +169,15 @@ class NetworkLargeTest extends WP_UnitTestCase {
 		$this->network->build( self::factory(), self::SITES );
 		fwrite( STDERR, sprintf( "\n500-subsite fixture built in %.1f s\n", microtime( true ) - $built ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 
-		$budget = 3 * NetworkScreen::PER_PAGE + self::FIXED_OVERHEAD;
+		$budget = 3 * NetworkScreen::PER_PAGE + LargeNetwork::FIXED_OVERHEAD;
 		foreach ( array( 1, 25 ) as $paged ) {
 			$this->page( $paged ); // Warm the caches the page fills once, as on a real visit.
 			$before  = get_num_queries();
 			$started = microtime( true );
-			$this->page( $paged );
-			$used = get_num_queries() - $before;
+			$html    = $this->page( $paged );
+			$used    = get_num_queries() - $before;
 			fwrite( STDERR, sprintf( "page %d: %d queries, %.2f s\n", $paged, $used, microtime( true ) - $started ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+			$this->assertSame( NetworkScreen::PER_PAGE, $this->rows_listed( $html ), "Page $paged must list a full page of sites." );
 			$this->assertLessThanOrEqual( $budget, $used, "Page $paged is over the query budget." );
 		}
 	}
@@ -200,10 +211,23 @@ class NetworkLargeTest extends WP_UnitTestCase {
 
 		$screen->step();
 
+		$first = min( $ids );
 		$state = NetworkScreen::state();
 		$this->assertSame( 'running', $state['state'] );
-		$first = min( $ids );
-		$this->assertSame( $first, (int) $state['current'] );
-		$this->assertSame( array( $first ), $this->running_jobs( $ids ), 'Exactly one subsite is scanning after one step.' );
+		$jobs = $this->running_jobs( $ids );
+		if ( null !== $state['current'] ) {
+			$this->assertSame( $first, (int) $state['current'], 'The lowest live site goes first.' );
+			$this->assertSame( array( $first ), $jobs, 'Exactly one subsite is scanning after one step.' );
+			return;
+		}
+		// Subsites have no media, so the first scan may finish inside one step: the next site must not have started.
+		$this->assertArrayHasKey( $first, $state['sites'], 'The first site is done.' );
+		$this->assertSame( array(), $jobs );
+		$this->assertCount( 1, $state['sites'] );
+		$screen->step();
+		$state  = NetworkScreen::state();
+		$second = $ids[1];
+		$this->assertTrue( null === $state['current'] || $second === (int) $state['current'] );
+		$this->assertSame( array(), array_diff( $this->running_jobs( $ids ), array( $second ) ), 'Only the next site may have a job.' );
 	}
 }
