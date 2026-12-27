@@ -22,6 +22,7 @@ final class NetworkScreen {
 	public const HOOK     = 'perfum_network_step';
 	public const OPTION   = 'perfum_network_scan';
 	public const PER_PAGE = 20;
+	public const SLUG     = 'performant-unused-media-network';
 
 	private const LOCK_SECONDS = 60;
 
@@ -31,6 +32,13 @@ final class NetworkScreen {
 	 * @var Planner
 	 */
 	private Planner $planner;
+
+	/**
+	 * Hook suffix of our page, '' until the menu is built.
+	 *
+	 * @var string
+	 */
+	private string $hook = '';
 
 	/**
 	 * Set the planner.
@@ -59,6 +67,76 @@ final class NetworkScreen {
 	 */
 	public function register(): void {
 		add_action( self::HOOK, array( $this, 'step' ) );
+		add_action( 'network_admin_menu', array( $this, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
+	}
+
+	/**
+	 * Add the submenu under Network Admin → Settings.
+	 */
+	public function menu(): void {
+		$hook       = add_submenu_page( 'settings.php', __( 'Unused Media', 'performant-unused-media' ), __( 'Unused Media', 'performant-unused-media' ), 'manage_network_options', self::SLUG, array( $this, 'render' ) );
+		$this->hook = is_string( $hook ) ? $hook : '';
+	}
+
+	/**
+	 * Load the script on our page only.
+	 *
+	 * @param string $hook Current page's hook suffix.
+	 */
+	public function enqueue( $hook ): void {
+		if ( '' === $this->hook || $hook !== $this->hook ) {
+			return;
+		}
+		wp_enqueue_script( 'perfum-network', plugins_url( 'assets/network.js', PERFUM_FILE ), array( 'wp-api-fetch', 'wp-a11y' ), PERFUM_VERSION, true );
+	}
+
+	/**
+	 * Print the page: the state line, "Scan all sites" and the table. It has no hold, restore or delete control.
+	 */
+	public function render(): void {
+		if ( ! current_user_can( 'manage_network_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'performant-unused-media' ), 403 );
+		}
+		$state = self::state();
+		$page  = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification -- display only.
+		$table = new NetworkTable( $state );
+		$table->set_page( $page );
+		$table->prepare_items();
+
+		$running = 'running' === $state['state'];
+		printf(
+			'<div class="wrap" id="perfum-network" data-polling="%d" data-scan-text="%s" data-done-text="%s">',
+			$running ? 1 : 0,
+			/* translators: 1: site number, 2: number of sites, 3: site name. */
+			esc_attr__( 'Scanning site %1$d of %2$d: %3$s', 'performant-unused-media' ),
+			esc_attr__( 'The network scan has finished.', 'performant-unused-media' )
+		);
+		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Unused Media', 'performant-unused-media' ) . '</h1><hr class="wp-header-end">';
+		echo '<div id="perfum-network-notice" class="notice notice-error inline" role="alert" hidden></div>';
+		echo '<p id="perfum-network-state">' . esc_html( $this->state_text( $state ) ) . '</p>';
+		echo '<p><button type="button" class="button button-primary" id="perfum-network-scan" data-perfum-action="/network/scan"' . ( $running ? ' disabled' : '' ) . '>' . esc_html__( 'Scan all sites', 'performant-unused-media' ) . '</button></p>';
+		$table->display();
+		echo '</div>';
+	}
+
+	/**
+	 * The line above the button: what the network scan is doing or did.
+	 *
+	 * @param array<string,mixed> $state Network state.
+	 */
+	private function state_text( array $state ): string {
+		if ( 'running' === $state['state'] ) {
+			$total = count( $state['sites'] ) + count( $state['queue'] ) + ( null === $state['current'] ? 0 : 1 );
+			$name  = null === $state['current'] ? '' : (string) get_blog_option( (int) $state['current'], 'blogname' );
+			/* translators: 1: site number, 2: number of sites, 3: site name. */
+			return sprintf( __( 'Scanning site %1$d of %2$d: %3$s', 'performant-unused-media' ), min( $total, count( $state['sites'] ) + 1 ), $total, $name );
+		}
+		if ( 'done' === $state['state'] ) {
+			/* translators: %s: date and time. */
+			return sprintf( __( 'Network scan finished on %s.', 'performant-unused-media' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $state['finished'] ) );
+		}
+		return __( "No network scan yet. Each site's own last scan is shown below.", 'performant-unused-media' );
 	}
 
 	/**

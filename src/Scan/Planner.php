@@ -332,6 +332,8 @@ final class Planner {
 			'started'          => $scan['started'],
 			'finished'         => time(),
 			'counts'           => $store->counts( (int) $scan['id'] ),
+			'unused_bytes'     => $store->unused_bytes( (int) $scan['id'] ),
+			'held'             => $store->held_count( (int) $scan['id'] ),
 			'sources'          => $scan['sources'],
 			'unreadable'       => $scan['unreadable'],
 			'unreadable_count' => $scan['unreadable_count'],

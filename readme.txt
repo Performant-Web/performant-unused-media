@@ -27,6 +27,7 @@ No. It only scans. Holding and deleting are always your choice.
 
 = 0.1.0 =
 * In development.
+* On a multisite network, Network Admin → Settings → Unused Media scans every site in turn and lists each site's last scan, counts and progress. It never holds or deletes anything.
 * "Scan automatically" on Media → Unused Media: choose Off, Daily or Weekly, and see the last and next run and why a run did not start. It only scans; the schedule also shows in the diagnostics.
 * Restoring a held file works while a scan runs, and a held file's "deletable from" date follows the perfum_hold_days filter.
 * Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
