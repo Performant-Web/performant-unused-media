@@ -7,6 +7,9 @@ import { submitLoginForm } from './utils/login';
 const NETWORK_SCREEN = 'wp-admin/network/settings.php?page=performant-unused-media-network';
 const SUBADMIN = 'perfum_e2e_subadmin';
 const SUBADMIN_PASSWORD = 'perfum-e2e-subadmin-pass';
+// NetworkScreen::OPTION and NetworkScreen::HOOK, spelled out: the spec drives the site through WP-CLI.
+const NETWORK_SCAN_OPTION = 'perfum_network_scan';
+const NETWORK_SCAN_HOOK = 'perfum_network_step';
 
 const isMultisite = (): boolean => testsCli( `wp eval 'echo is_multisite() ? "1" : "0";'` ).trim() === '1';
 
@@ -28,15 +31,28 @@ test.describe( 'Network Admin: Unused Media (F11)', () => {
 		wpCli( `user delete ${ SUBADMIN } --yes` );
 	} );
 
+	test.beforeEach( () => {
+		// A clean start: an earlier scan's stored state (which may say "done") and any queued step are
+		// removed, so the page starts idle and only this test's own scan can produce the finished text.
+		wpCli( `site option delete ${ NETWORK_SCAN_OPTION }` );
+		wpCli( `cron event delete ${ NETWORK_SCAN_HOOK }` );
+	} );
+
 	test( 'the super admin scans all sites; each row links to that site and the page has no hold, restore or delete', async ( { page } ) => {
 		await page.goto( NETWORK_SCREEN );
 		await page.getByRole( 'button', { name: 'Scan all sites', exact: true } ).click();
 
-		// The page polls while the scan runs and says when it has finished; the web-first assertion waits.
-		await expect( page.locator( '#perfum-network[data-polling="0"]' ) ).toBeVisible( { timeout: 90_000 } );
-		await expect( page.locator( '#perfum-network-state' ) ).toContainText( 'Network scan finished' );
-		await expect( page.locator( 'table tbody td', { hasText: 'Done' } ).first() ).toBeVisible();
-		await expect( page.locator( 'table tbody td', { hasText: 'Queued' } ) ).toHaveCount( 0 );
+		// Only this run's scan shows the running text, so wait for it first. The finished text may already be
+		// on the page from an earlier scan, so it cannot be the first signal.
+		await expect( page.locator( '#perfum-network-state' ) ).toContainText( 'Scanning site' );
+		await expect( page.locator( '#perfum-network-state' ) ).toContainText( 'Network scan finished', { timeout: 90_000 } );
+
+		// Every subsite row's status cell is exactly "Done", and no row is still queued.
+		const rows = page.locator( 'table tbody tr' );
+		await expect( rows ).not.toHaveCount( 0 );
+		const doneRows = rows.filter( { has: page.getByRole( 'cell', { name: 'Done', exact: true } ) } );
+		await expect( doneRows ).toHaveCount( await rows.count() );
+		await expect( page.getByRole( 'cell', { name: 'Queued', exact: true } ) ).toHaveCount( 0 );
 
 		// A row's link opens that site's own Unused Media screen.
 		const rowLink = page.locator( 'table tbody a[href*="upload.php?page=performant-unused-media"]' ).first();
