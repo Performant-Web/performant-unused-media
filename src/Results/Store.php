@@ -7,6 +7,7 @@
 
 namespace Performant\UnusedMedia\Results;
 
+use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Lifecycle;
 
 /**
@@ -230,7 +231,7 @@ final class Store {
 		$per_page = max( 1, $per_page );
 		$offset   = ( max( 1, $page ) - 1 ) * $per_page;
 		$wpdb->suppress_errors( true );
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT r.media_id, r.state, r.size, r.cause, r.evidence_count FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d ORDER BY CAST(pm.meta_value AS UNSIGNED) ASC, r.media_id ASC LIMIT %d OFFSET %d", '_perfum_held', $scan_id, $per_page, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT r.media_id, r.state, r.size, r.cause, r.evidence_count FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d ORDER BY CAST(pm.meta_value AS UNSIGNED) ASC, r.media_id ASC LIMIT %d OFFSET %d", Holder::META, $scan_id, $per_page, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB
 		$wpdb->suppress_errors( false );
 		return array_map( array( $this, 'cast_row' ), $rows ? $rows : array() );
 	}
@@ -244,7 +245,7 @@ final class Store {
 		global $wpdb;
 		$table = Lifecycle::table( 'results' );
 		$wpdb->suppress_errors( true );
-		$n = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d", '_perfum_held', $scan_id ) ); // phpcs:ignore WordPress.DB
+		$n = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d", Holder::META, $scan_id ) ); // phpcs:ignore WordPress.DB
 		$wpdb->suppress_errors( false );
 		return (int) $n;
 	}
@@ -260,7 +261,7 @@ final class Store {
 		global $wpdb;
 		$table = Lifecycle::table( 'results' );
 		$wpdb->suppress_errors( true );
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT r.media_id FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d AND r.state = %s ORDER BY r.media_id ASC LIMIT %d", '_perfum_held', $scan_id, self::USED, max( 1, $limit ) ) ); // phpcs:ignore WordPress.DB
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT r.media_id FROM {$table} r INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = r.media_id AND pm.meta_key = %s WHERE r.scan_id = %d AND r.state = %s ORDER BY r.media_id ASC LIMIT %d", Holder::META, $scan_id, self::USED, max( 1, $limit ) ) ); // phpcs:ignore WordPress.DB
 		$wpdb->suppress_errors( false );
 		return array_map( 'intval', $ids ? $ids : array() );
 	}

@@ -296,14 +296,14 @@ final class Api {
 	}
 
 	/**
-	 * Run hold or restore unless a scan is rewriting the results.
+	 * Run hold or restore. Hold waits while a scan rewrites the results; restore only removes the flag, so it always runs.
 	 *
 	 * @param string          $action  hold or restore.
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
 	 */
 	private function hold_action( string $action, WP_REST_Request $request ) {
-		if ( in_array( $this->planner->status()['state'], array( 'running', 'cancelling' ), true ) ) {
+		if ( 'hold' === $action && in_array( $this->planner->status()['state'], array( 'running', 'cancelling' ), true ) ) {
 			return new WP_Error( 'perfum_job_running', __( 'A scan is running. Try again when it has finished.', 'performant-unused-media' ), array( 'status' => 409 ) );
 		}
 		try {
@@ -456,7 +456,7 @@ final class Api {
 			'places'       => $out,
 			'places_count' => (int) $row['evidence_count'],
 			'held_at'      => $held ? $held : null,
-			'deletable_at' => $held ? $held + 30 * DAY_IN_SECONDS : null,
+			'deletable_at' => $held ? $held + Deleter::hold_days() * DAY_IN_SECONDS : null,
 		);
 	}
 

@@ -39,4 +39,19 @@ class RestoreTest extends HoldCase {
 		$this->assertSame( 'Not held', $data['skipped'][0]['reason'] );
 		$this->assertSame( 400, $this->call( '/restore', range( 1, 101 ) )->get_status() );
 	}
+
+	public function test_restore_runs_while_a_scan_runs_and_hold_does_not(): void {
+		list( $held, $free ) = $this->media( 2 );
+		$this->scan();
+		update_post_meta( $held, '_perfum_held', 1000 );
+		$this->planner()->start();
+		$this->assertSame( 'running', $this->planner()->status()['state'] );
+		$res = $this->call( '/restore', array( $held ) );
+		$this->assertSame( 200, $res->get_status(), wp_json_encode( $res->get_data() ) );
+		$this->assertSame( array( $held ), $res->get_data()['restored'] );
+		$this->assertFalse( metadata_exists( 'post', $held, '_perfum_held' ) );
+		$hold = $this->call( '/hold', array( $free ) );
+		$this->assertSame( 409, $hold->get_status() );
+		$this->assertSame( 'perfum_job_running', $hold->get_data()['code'] );
+	}
 }

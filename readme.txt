@@ -23,6 +23,7 @@ No. A held file stays where it is and keeps loading on your site. WordPress's ow
 
 = 0.1.0 =
 * In development.
+* Restoring a held file works while a scan runs, and a held file's "deletable from" date follows the perfum_hold_days filter.
 * Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
 * Copy diagnostics says when the copy fails, and falls back to select-and-copy when the clipboard refuses.
 * Uninstalling removes the plugin's tables, settings and hold flags on every site, unless "Keep data" is ticked on that site; it never deletes a media file or entry.
