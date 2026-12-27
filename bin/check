@@ -13,6 +13,8 @@
 #   bin/check --full     everything: ESLint on assets/js/, PHPUnit single site
 #                        and multisite, the query budget (wp profile), Plugin
 #                        Check on the distributable, every Playwright spec
+#   bin/check --large    the slow `large` PHPUnit group (phpunit.xml.dist leaves it out):
+#                        single site, then multisite; not part of --gate or --full
 #   bin/check --baselines
 #                        writes the screenshot baselines that no longer match, or
 #                        are missing, then runs those specs again to prove them
@@ -62,7 +64,7 @@ die() {
 }
 
 usage() {
-	sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -70,6 +72,7 @@ while [ $# -gt 0 ]; do
 	--fast) MODE=fast ;;
 	--gate) MODE=gate ;;
 	--full) MODE=full ;;
+	--large) MODE=large ;;
 	--baselines) MODE=baselines ;;
 	--base)
 		[ $# -ge 2 ] || die "--base needs a git ref"
@@ -449,6 +452,9 @@ main() {
 
 	if [ "$MODE" = baselines ]; then
 		check_baselines
+	elif [ "$MODE" = large ]; then
+		check_phpunit "PHPUnit large" phpunit-large.log "" "" "--group large"
+		check_phpunit "PHPUnit large multisite" phpunit-large-multisite.log "WP_MULTISITE=1" "" "--group large"
 	elif [ "$MODE" = full ] || [ "$MODE" = gate ]; then
 		check_phpcs
 		check_phpstan
