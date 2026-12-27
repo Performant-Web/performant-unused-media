@@ -76,6 +76,19 @@ final class Screen {
 		if ( '' === $this->hook || $hook !== $this->hook ) {
 			return;
 		}
+		if ( self::is_orphans_tab() ) {
+			wp_enqueue_script( 'perfum-orphans', plugins_url( 'assets/orphans.js', PERFUM_FILE ), array( 'wp-api-fetch', 'wp-a11y' ), PERFUM_VERSION, true );
+			wp_localize_script(
+				'perfum-orphans',
+				'perfumOrphansText',
+				array(
+					'done'      => __( 'The file listing is finished.', 'performant-unused-media' ),
+					'failedEnd' => __( 'The file listing stopped.', 'performant-unused-media' ),
+					'failed'    => __( 'Something went wrong. Try again.', 'performant-unused-media' ),
+				)
+			);
+			return;
+		}
 		wp_enqueue_script( 'perfum-screen', plugins_url( 'assets/screen.js', PERFUM_FILE ), array( 'wp-api-fetch', 'wp-a11y' ), PERFUM_VERSION, true );
 		wp_localize_script( 'perfum-screen', 'perfumText', $this->script_text() );
 	}
@@ -102,6 +115,8 @@ final class Screen {
 		$missing = Lifecycle::verify();
 		if ( $missing || get_option( Lifecycle::ERROR_OPTION ) ) {
 			$this->install_error( $missing );
+		} elseif ( self::is_orphans_tab() ) {
+			$this->orphans( $last );
 		} elseif ( $running ) {
 			$this->progress( $status );
 			$this->schedule_control();
@@ -122,6 +137,27 @@ final class Screen {
 			$this->keep_data_form();
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The "No media entry" tab is asked for.
+	 */
+	private static function is_orphans_tab(): bool {
+		return isset( $_GET['tab'] ) && 'orphans' === sanitize_key( wp_unslash( $_GET['tab'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * The "No media entry" view (F9): the views row, then OrphanTable.
+	 *
+	 * @param array<string,mixed>|null $last Last scan summary, if any.
+	 */
+	private function orphans( ?array $last ): void {
+		if ( $last ) {
+			( new ListTable( $last, 'orphans' ) )->show_views();
+		} else {
+			echo '<ul class="subsubsub"><li>' . ListTable::orphans_link( true ) . '</li></ul><br class="clear">'; // phpcs:ignore WordPress.Security.EscapeOutput -- built and escaped in ListTable.
+		}
+		( new OrphanTable() )->render_view();
 	}
 
 	/**
