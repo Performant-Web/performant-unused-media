@@ -81,9 +81,10 @@ class OrphanReferencesTest extends WP_UnitTestCase {
 	 * Create the listed files, run the job to its end.
 	 *
 	 * @param string[]        $files      File names in 2024/05.
-	 * @param References|null $references Reader.
+	 * @param References|null $references          Reader.
+	 * @param bool            $resume_after_failure Resume the job whenever a step throws.
 	 */
-	private function run_job( array $files, ?References $references = null ): Finder {
+	private function run_job( array $files, ?References $references = null, bool $resume_after_failure = false ): Finder {
 		foreach ( $files as $f ) {
 			file_put_contents( $this->base . '/2024/05/' . $f, 'x' );
 		}
@@ -93,6 +94,10 @@ class OrphanReferencesTest extends WP_UnitTestCase {
 		for ( $i = 0, $state = 'running'; $i < 300 && 'running' === $state; $i++ ) {
 			Jobs::run_step( Finder::JOB );
 			$state = Jobs::status( Finder::JOB )['state'];
+			if ( $resume_after_failure && 'failed' === $state ) {
+				Jobs::resume( Finder::JOB );
+				$state = 'running';
+			}
 		}
 		$this->assertSame( 'done', Jobs::status( Finder::JOB )['state'], (string) Jobs::status( Finder::JOB )['error'] );
 		return $finder;
@@ -229,5 +234,35 @@ class OrphanReferencesTest extends WP_UnitTestCase {
 		$this->assertSame( 'referenced', $row->state );
 		$this->assertSame( '25', $row->places_count );
 		$this->assertCount( References::MAX_PLACES, json_decode( $row->places, true ) );
+	}
+
+	/**
+	 * A batch that fails part-way through storing places must not count its places twice on resume.
+	 */
+	public function test_a_resumed_batch_does_not_count_a_place_twice() {
+		wp_insert_post(
+			array(
+				'post_title'   => 'Home',
+				'post_status'  => 'publish',
+				'post_content' => $this->url( 'a.jpg' ) . ' ' . $this->url( 'b.jpg' ),
+			)
+		);
+		$table  = Lifecycle::table( 'orphans' );
+		$writes = 0;
+		$fail   = static function ( $sql ) use ( &$writes, $table ) {
+			if ( 0 === strpos( $sql, 'UPDATE `' . $table . '` SET `places`' ) && 2 === ++$writes ) {
+				throw new \RuntimeException( 'simulated failure' );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $fail );
+		$this->run_job( array( 'a.jpg', 'b.jpg' ), null, true );
+		remove_filter( 'query', $fail );
+		foreach ( array( 'a.jpg', 'b.jpg' ) as $name ) {
+			$row = $this->row( $name );
+			$this->assertSame( 'referenced', $row->state );
+			$this->assertSame( '1', $row->places_count, $name );
+			$this->assertSame( array( 'Post: Home' ), json_decode( $row->places, true ), $name );
+		}
 	}
 }
