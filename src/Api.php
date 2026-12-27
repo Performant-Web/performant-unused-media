@@ -7,6 +7,7 @@
 
 namespace Performant\UnusedMedia;
 
+use Performant\UnusedMedia\Admin\NetworkScreen;
 use Performant\UnusedMedia\Core\Jobs;
 use Performant\UnusedMedia\Hold\Deleter;
 use Performant\UnusedMedia\Hold\Holder;
@@ -111,6 +112,7 @@ final class Api {
 				),
 			)
 		);
+		$this->network_routes();
 		$this->hold_routes( $can );
 		$this->delete_routes( $can );
 		register_rest_route(
@@ -144,6 +146,63 @@ final class Api {
 				),
 			)
 		);
+	}
+
+	/**
+	 * The network scan routes: only on a network with the plugin network-activated.
+	 */
+	private function network_routes(): void {
+		if ( ! NetworkScreen::enabled() ) {
+			return;
+		}
+		$can = static fn(): bool => current_user_can( 'manage_network_options' );
+		register_rest_route(
+			self::NAMESPACE,
+			'/network/scan',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'network_start' ),
+				'permission_callback' => $can,
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/network/status',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'network_status' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'page' => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+						'default' => 1,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /network/scan.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function network_start() {
+		$state = ( new NetworkScreen( $this->planner ) )->start();
+		if ( is_wp_error( $state ) ) {
+			return $state;
+		}
+		return new WP_REST_Response( $state, 202 );
+	}
+
+	/**
+	 * GET /network/status.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function network_status( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response( ( new NetworkScreen( $this->planner ) )->status( (int) $request['page'] ), 200 );
 	}
 
 	/**
