@@ -8,7 +8,7 @@
 namespace Performant\UnusedMedia;
 
 /**
- * Creates and verifies the three tables, per site. Deactivation removes nothing.
+ * Creates and verifies the four tables, per site. Deactivation removes nothing.
  */
 final class Lifecycle {
 
@@ -30,6 +30,7 @@ final class Lifecycle {
 	public static function activate(): void {
 		self::install();
 		Core\Jobs::reschedule_running( 'scan' );
+		Core\Jobs::reschedule_running( Orphans\Finder::JOB );
 		( new Scan\Schedule( new Scan\Planner() ) )->restore();
 	}
 
@@ -38,6 +39,7 @@ final class Lifecycle {
 	 */
 	public static function deactivate(): void {
 		Core\Jobs::unschedule( 'scan' );
+		Core\Jobs::unschedule( Orphans\Finder::JOB );
 		( new Scan\Schedule( new Scan\Planner() ) )->clear();
 		if ( is_multisite() ) {
 			// The network scan's queue is on the main site; its state option stays.
@@ -365,9 +367,9 @@ final class Lifecycle {
 	 */
 	public static function stored(): array {
 		return array(
-			'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', self::VERSION_OPTION, self::ERROR_OPTION, Scan\Schedule::OPTION ),
+			'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', self::VERSION_OPTION, self::ERROR_OPTION, Scan\Schedule::OPTION, 'perfum_orphans', 'perfum_lock_orphans' ),
 			'site_options' => array( Admin\NetworkScreen::OPTION ),
-			'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+			'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted', 'perfum_orphans' ),
 			'meta'         => array( '_perfum_held' ),
 		);
 	}

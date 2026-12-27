@@ -41,8 +41,10 @@ class UninstallTest extends DeleteCase {
 	public function tear_down() {
 		global $wpdb;
 		foreach ( $this->before['blogs'] as $blog ) {
-			// uninstall.php does not know the orphans table yet (the uninstall issue adds it); do not leave it behind.
-			$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->get_blog_prefix( $blog ) . 'perfum_orphans' ); // phpcs:ignore WordPress.DB
+			// wpmu_delete_blog() drops only core tables; a subsite that kept its data still has ours.
+			foreach ( Lifecycle::TABLES as $short ) {
+				$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->get_blog_prefix( $blog ) . 'perfum_' . $short ); // phpcs:ignore WordPress.DB
+			}
 			wpmu_delete_blog( $blog, true );
 		}
 		Lifecycle::install();
@@ -57,6 +59,8 @@ class UninstallTest extends DeleteCase {
 		$wpdb->query( "DELETE FROM {$wpdb->users} WHERE ID > {$user}" ); // phpcs:ignore WordPress.DB
 		delete_option( 'perfum_keep_data' );
 		delete_option( Schedule::OPTION );
+		delete_option( 'perfum_orphans' );
+		delete_option( 'perfum_lock_orphans' );
 		wp_clear_scheduled_hook( Schedule::HOOK );
 		delete_site_option( NetworkScreen::OPTION );
 		wp_clear_scheduled_hook( NetworkScreen::HOOK );
@@ -80,7 +84,8 @@ class UninstallTest extends DeleteCase {
 	}
 
 	/**
-	 * A scan, two holds, one deleted-record row, a scheduled step and a daily automatic scan.
+	 * A scan, two holds, one deleted-record row, a file listing with one row, its lock, a scheduled step and
+	 * a daily automatic scan.
 	 *
 	 * @return array<int,string> Attachment ID => md5 of its file.
 	 */
@@ -99,6 +104,7 @@ class UninstallTest extends DeleteCase {
 				'deleted_at' => '2026-02-01 00:00:00',
 			)
 		);
+		$this->seed_orphans();
 		wp_schedule_single_event( time() + 60, 'perfum_job_step', array( 'scan' ) );
 		( new Schedule( new Planner() ) )->set( 'daily' );
 		$hashes = array();
@@ -106,6 +112,25 @@ class UninstallTest extends DeleteCase {
 			$hashes[ $id ] = md5_file( get_attached_file( $id ) );
 		}
 		return $hashes;
+	}
+
+	/**
+	 * One listed file, the listing's state and its lock, on the current site.
+	 */
+	private function seed_orphans(): void {
+		global $wpdb;
+		$wpdb->insert( // phpcs:ignore WordPress.DB
+			Lifecycle::table( 'orphans' ),
+			array(
+				'scan_id'  => 1,
+				'path'     => '2026/01/stray.jpg',
+				'modified' => '2026-01-01 00:00:00',
+				'state'    => 'unused',
+				'places'   => '',
+			)
+		);
+		update_option( 'perfum_orphans', array( 'state' => 'done' ), false );
+		update_option( 'perfum_lock_orphans', time() + 60, false );
 	}
 
 	private function held_count(): int {
@@ -144,13 +169,16 @@ class UninstallTest extends DeleteCase {
 		$hashes = $this->seed();
 		$this->assertSame( 2, $this->held_count() );
 		$this->assertSame( 1, $this->rows( 'deleted' ) );
+		$this->assertSame( 1, $this->rows( 'orphans' ) );
 		$this->assertNotFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
 		$this->assertNotFalse( wp_next_scheduled( Schedule::HOOK ) );
 
 		$this->uninstall();
 
-		$this->assertSame( array( 'results', 'evidence', 'deleted' ), Lifecycle::verify() );
+		$this->assertSame( Lifecycle::TABLES, Lifecycle::verify() );
 		$this->assert_options_gone();
+		$this->assertFalse( get_option( 'perfum_orphans' ) );
+		$this->assertFalse( get_option( 'perfum_lock_orphans' ) );
 		$this->assertSame( 0, $this->held_count() );
 		$this->assertFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
 		$this->assert_schedule_gone();
@@ -163,6 +191,7 @@ class UninstallTest extends DeleteCase {
 			'results'  => $this->rows( 'results' ),
 			'evidence' => $this->rows( 'evidence' ),
 			'deleted'  => $this->rows( 'deleted' ),
+			'orphans'  => $this->rows( 'orphans' ),
 		);
 		$this->assertSame( 3, $counts['results'] );
 		update_option( 'perfum_keep_data', '1' );
@@ -175,6 +204,8 @@ class UninstallTest extends DeleteCase {
 		}
 		$this->assertSame( 2, $this->held_count() );
 		$this->assert_options_gone();
+		$this->assertFalse( get_option( 'perfum_orphans' ) );
+		$this->assertFalse( get_option( 'perfum_lock_orphans' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
 		$this->assert_schedule_gone();
 		$this->assert_media_unchanged( $hashes );
@@ -188,21 +219,27 @@ class UninstallTest extends DeleteCase {
 		$blog                    = self::factory()->blog->create();
 		$this->before['blogs'][] = $blog;
 		update_post_meta( $main, '_perfum_held', time() );
+		$this->seed_orphans();
 		switch_to_blog( $blog );
 		Lifecycle::install();
 		$sub = self::factory()->post->create( array( 'post_type' => 'attachment' ) );
 		update_post_meta( $sub, '_perfum_held', time() );
+		$this->seed_orphans();
 		update_option( 'perfum_keep_data', '1' );
 		restore_current_blog();
 
 		$this->uninstall();
 
-		$this->assertSame( array( 'results', 'evidence', 'deleted' ), Lifecycle::verify() );
+		$this->assertSame( Lifecycle::TABLES, Lifecycle::verify() );
 		$this->assertSame( 0, $this->held_count() );
+		$this->assertFalse( get_option( 'perfum_orphans' ) );
 		switch_to_blog( $blog );
 		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( 1, $this->rows( 'orphans' ) );
 		$this->assertSame( 1, $this->held_count() );
 		$this->assertFalse( get_option( 'perfum_keep_data' ) );
+		$this->assertFalse( get_option( 'perfum_orphans' ) );
+		$this->assertFalse( get_option( 'perfum_lock_orphans' ) );
 		restore_current_blog();
 	}
 
