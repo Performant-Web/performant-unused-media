@@ -244,7 +244,7 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
-| Orphan list: path under `uploads`, size, modified date, state, scan ID | custom table `{prefix}perfum_orphans`, indexed on state; replaced by each listing | empty | Yes, unless "Keep data" is ticked |
+| Orphan list: path under `uploads`, size, modified date, state, scan ID, and what the list shows for each (cause, places, places count) | custom table `{prefix}perfum_orphans`, indexed on state and path; replaced by each listing | empty | Yes, unless "Keep data" is ticked |
 | Schedule: interval and last run | option `perfum_schedule` (autoload off) | off | Yes |
 | Network scan state | site option `perfum_network_scan` (the queue of sites and the current one) | none | Yes |
 

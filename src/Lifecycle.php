@@ -12,7 +12,7 @@ namespace Performant\UnusedMedia;
  */
 final class Lifecycle {
 
-	const DB_VERSION = '1';
+	const DB_VERSION = '2';
 
 	const VERSION_OPTION = 'perfum_db_version';
 
@@ -22,7 +22,7 @@ final class Lifecycle {
 
 	const KEEP_ACTION = 'perfum_keep_data';
 
-	const TABLES = array( 'results', 'evidence', 'deleted' );
+	const TABLES = array( 'results', 'evidence', 'deleted', 'orphans' );
 
 	/**
 	 * Activation hook: install on the current site. Other sites of a network install on their next admin load.
@@ -135,6 +135,7 @@ final class Lifecycle {
 		$results = self::table( 'results' );
 		$evid    = self::table( 'evidence' );
 		$deleted = self::table( 'deleted' );
+		$orphans = self::table( 'orphans' );
 		return array(
 			"CREATE TABLE {$results} (
   scan_id bigint(20) unsigned NOT NULL,
@@ -166,6 +167,20 @@ final class Lifecycle {
   user_id bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   KEY deleted_at (deleted_at)
+) {$charset};",
+			"CREATE TABLE {$orphans} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  scan_id bigint(20) unsigned NOT NULL,
+  path varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  size bigint(20) unsigned NOT NULL DEFAULT 0,
+  modified datetime NOT NULL,
+  state varchar(12) NOT NULL,
+  cause varchar(191) NOT NULL DEFAULT '',
+  places text NOT NULL,
+  places_count int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id),
+  KEY state (scan_id,state,size),
+  KEY path (scan_id,path(191))
 ) {$charset};",
 		);
 	}

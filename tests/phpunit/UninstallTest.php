@@ -41,6 +41,8 @@ class UninstallTest extends DeleteCase {
 	public function tear_down() {
 		global $wpdb;
 		foreach ( $this->before['blogs'] as $blog ) {
+			// uninstall.php does not know the orphans table yet (the uninstall issue adds it); do not leave it behind.
+			$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->get_blog_prefix( $blog ) . 'perfum_orphans' ); // phpcs:ignore WordPress.DB
 			wpmu_delete_blog( $blog, true );
 		}
 		Lifecycle::install();
