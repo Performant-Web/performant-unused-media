@@ -146,6 +146,31 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<textarea id="perfum-diagnostics"', $html );
 	}
 
+	public function test_keep_data_form_renders_with_option_state() {
+		$this->finished_scan( array( array( 'unused', 10 ) ) );
+		$html = $this->html();
+		$this->assertStringContainsString( 'name="action" value="perfum_keep_data"', $html );
+		$this->assertStringContainsString( 'name="_wpnonce"', $html );
+		$this->assertStringContainsString( 'name="keep_data"', $html );
+		$this->assertStringNotContainsString( 'checked', substr( $html, (int) strpos( $html, 'name="keep_data"' ), 40 ) );
+		update_option( Lifecycle::KEEP_OPTION, '1', false );
+		$html = $this->html();
+		$this->assertMatchesRegularExpression( '/name="keep_data"[^>]*checked/', $html );
+	}
+
+	public function test_keep_data_form_absent_when_tables_missing() {
+		update_option( Lifecycle::ERROR_OPTION, 'results', false );
+		$this->assertStringNotContainsString( 'perfum_keep_data', $this->html() );
+	}
+
+	public function test_saved_notice_only_with_flag() {
+		$this->assertStringNotContainsString( 'Saved.', $this->html() );
+		$_GET['perfum_saved'] = '1';
+		$html                 = $this->html();
+		unset( $_GET['perfum_saved'] );
+		$this->assertStringContainsString( 'Saved.', $html );
+	}
+
 	public function test_state_1_missing_tables() {
 		update_option( Lifecycle::ERROR_OPTION, 'results' );
 		$html = $this->html();

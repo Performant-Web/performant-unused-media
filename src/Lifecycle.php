@@ -18,6 +18,10 @@ final class Lifecycle {
 
 	const ERROR_OPTION = 'perfum_install_error';
 
+	const KEEP_OPTION = 'perfum_keep_data';
+
+	const KEEP_ACTION = 'perfum_keep_data';
+
 	const TABLES = array( 'results', 'evidence', 'deleted' );
 
 	/**
@@ -40,6 +44,40 @@ final class Lifecycle {
 	 */
 	public static function register(): void {
 		add_action( 'admin_init', array( self::class, 'maybe_upgrade' ) );
+		add_action( 'admin_post_' . self::KEEP_ACTION, array( self::class, 'save_keep_data_and_redirect' ) );
+	}
+
+	/**
+	 * Whether the data stays when the plugin is deleted. Off unless the user ticked the box.
+	 */
+	public static function keep_data(): bool {
+		return '1' === get_option( self::KEEP_OPTION );
+	}
+
+	/**
+	 * Store or clear the "keep data" choice from a POST. Capability first, then the nonce.
+	 *
+	 * @param array<string,mixed> $post The request's POST data.
+	 */
+	public static function save_keep_data( array $post ): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-unused-media' ), 403 );
+		}
+		check_admin_referer( self::KEEP_ACTION );
+		if ( ! empty( $post['keep_data'] ) ) {
+			update_option( self::KEEP_OPTION, '1', false );
+		} else {
+			delete_option( self::KEEP_OPTION );
+		}
+	}
+
+	/**
+	 * The admin-post handler: save, then back to our screen with a notice.
+	 */
+	public static function save_keep_data_and_redirect(): void {
+		self::save_keep_data( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification -- checked in save_keep_data().
+		wp_safe_redirect( add_query_arg( 'perfum_saved', '1', admin_url( 'upload.php?page=performant-unused-media' ) ) );
+		exit;
 	}
 
 	/**
@@ -146,13 +184,14 @@ final class Lifecycle {
 	/**
 	 * The support block (SPEC F8): label => value, in order. No file names, paths, URLs or user data.
 	 *
-	 * @param int|null $held Held files when the caller already counted them (saves a query).
+	 * @param int|null      $held    Held files when the caller already counted them (saves a query).
+	 * @param string[]|null $missing Missing tables when the caller already verified them (saves a query).
 	 * @return array<string,string>
 	 */
-	public static function diagnostics( ?int $held = null ): array {
+	public static function diagnostics( ?int $held = null, ?array $missing = null ): array {
 		$planner = new Scan\Planner();
 		$last    = $planner->last();
-		$missing = self::verify();
+		$missing = $missing ?? self::verify();
 		$scan    = self::scan_fields( $last, $missing, $held );
 		$values  = array(
 			PERFUM_VERSION,
@@ -244,11 +283,12 @@ final class Lifecycle {
 	/**
 	 * The block as text, one "Label: value" per line.
 	 *
-	 * @param int|null $held Held files when already counted.
+	 * @param int|null      $held    Held files when already counted.
+	 * @param string[]|null $missing Missing tables when already verified.
 	 */
-	public static function diagnostics_text( ?int $held = null ): string {
+	public static function diagnostics_text( ?int $held = null, ?array $missing = null ): string {
 		$lines = array();
-		foreach ( self::diagnostics( $held ) as $label => $value ) {
+		foreach ( self::diagnostics( $held, $missing ) as $label => $value ) {
 			$lines[] = $label . ': ' . $value;
 		}
 		return implode( "\n", $lines );

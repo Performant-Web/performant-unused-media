@@ -94,6 +94,9 @@ final class Screen {
 		printf( ' data-polling="%d" data-step-text="%s" data-stopped-text="%s">', $running ? 1 : 0, esc_attr( __( 'Step %1$d of %2$d: %3$s (%4$d of %5$d)', 'performant-unused-media' ) ), esc_attr__( 'The scan has stopped.', 'performant-unused-media' ) );
 		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Unused Media', 'performant-unused-media' ) . '</h1><hr class="wp-header-end">';
 		echo '<div id="perfum-notice" class="notice notice-error inline" role="alert" hidden></div>';
+		if ( isset( $_GET['perfum_saved'] ) && '1' === $_GET['perfum_saved'] ) { // phpcs:ignore WordPress.Security.NonceVerification -- display only.
+			echo '<div class="notice notice-success is-dismissible inline"><p>' . esc_html__( 'Saved.', 'performant-unused-media' ) . '</p></div>';
+		}
 
 		$missing = Lifecycle::verify();
 		if ( $missing || get_option( Lifecycle::ERROR_OPTION ) ) {
@@ -109,16 +112,34 @@ final class Screen {
 		} else {
 			$this->results( $last, 'cancelled' === $status['state'] );
 		}
-		$this->diagnostics();
+		$this->diagnostics( $missing );
+		if ( ! $missing && ! get_option( Lifecycle::ERROR_OPTION ) ) {
+			$this->keep_data_form();
+		}
 		echo '</div>';
 	}
 
 	/**
-	 * Collapsed support block with a copy button (SPEC F8). Nothing is sent anywhere.
+	 * The "Keep data" form and the "Saved." notice (SPEC §14, §15 item 5).
 	 */
-	private function diagnostics(): void {
+	private function keep_data_form(): void {
+		echo '<form method="post" class="perfum-keep-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="' . esc_attr( Lifecycle::KEEP_ACTION ) . '">';
+		wp_nonce_field( Lifecycle::KEEP_ACTION );
+		echo '<p><label><input type="checkbox" name="keep_data" value="1"' . checked( Lifecycle::keep_data(), true, false ) . '> ';
+		echo esc_html__( "Keep this plugin's data (scan results, holds and the deleted-files record) when the plugin is deleted", 'performant-unused-media' ) . '</label></p>';
+		submit_button( __( 'Save', 'performant-unused-media' ), 'secondary', 'submit', false );
+		echo '</form>';
+	}
+
+	/**
+	 * Collapsed support block with a copy button (SPEC F8). Nothing is sent anywhere.
+	 *
+	 * @param string[] $missing Missing table names, already verified.
+	 */
+	private function diagnostics( array $missing ): void {
 		echo '<details class="perfum-diagnostics"><summary>' . esc_html__( 'Diagnostics', 'performant-unused-media' ) . '</summary>';
-		echo '<p><textarea id="perfum-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( Lifecycle::diagnostics_text( $this->held ) ) . '</textarea></p></details>';
+		echo '<p><textarea id="perfum-diagnostics" class="large-text code" rows="12" readonly>' . esc_textarea( Lifecycle::diagnostics_text( $this->held, $missing ) ) . '</textarea></p></details>';
 		echo '<p><button type="button" class="button" id="perfum-copy-diagnostics">' . esc_html__( 'Copy diagnostics', 'performant-unused-media' ) . '</button></p>';
 	}
 
