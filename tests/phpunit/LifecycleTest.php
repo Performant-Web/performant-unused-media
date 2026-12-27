@@ -130,9 +130,10 @@ class LifecycleTest extends WP_UnitTestCase {
 	public function test_stored_registry() {
 		$this->assertSame(
 			array(
-				'options' => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error' ),
-				'tables'  => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
-				'meta'    => array( '_perfum_held' ),
+				'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error', 'perfum_schedule' ),
+				'site_options' => array( 'perfum_network_scan' ),
+				'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+				'meta'         => array( '_perfum_held' ),
 			),
 			Lifecycle::stored()
 		);

@@ -33,6 +33,7 @@ No. It only scans. Holding and deleting are always your choice.
 * Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
 * Copy diagnostics says when the copy fails, and falls back to select-and-copy when the clipboard refuses.
 * Uninstalling removes the plugin's tables, settings and hold flags on every site, unless "Keep data" is ticked on that site; it never deletes a media file or entry.
+* Uninstalling also removes the "Scan automatically" setting and its scheduled run on every site, and the network scan's progress, even when "Keep data" is ticked.
 * A "Keep this plugin's data" checkbox at the foot of Media → Unused Media chooses whether the data stays when the plugin is deleted.
 * The list's Apply button warns when no file is ticked; pressing Enter in the page-number box goes to that page.
 * Diagnostics block in Site Health → Info and a "Copy diagnostics" button on Media → Unused Media. It holds versions, builders and scan counts, never file names.

@@ -7,7 +7,10 @@
 
 namespace Performant\UnusedMedia\Tests;
 
+use Performant\UnusedMedia\Admin\NetworkScreen;
 use Performant\UnusedMedia\Lifecycle;
+use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Scan\Schedule;
 use Performant\UnusedMedia\Tests\Fixtures\DeleteCase;
 
 require_once __DIR__ . '/Fixtures/DeleteCase.php';
@@ -51,6 +54,10 @@ class UninstallTest extends DeleteCase {
 		$wpdb->query( "DELETE FROM {$wpdb->usermeta} WHERE user_id > {$user}" ); // phpcs:ignore WordPress.DB
 		$wpdb->query( "DELETE FROM {$wpdb->users} WHERE ID > {$user}" ); // phpcs:ignore WordPress.DB
 		delete_option( 'perfum_keep_data' );
+		delete_option( Schedule::OPTION );
+		wp_clear_scheduled_hook( Schedule::HOOK );
+		delete_site_option( NetworkScreen::OPTION );
+		wp_clear_scheduled_hook( NetworkScreen::HOOK );
 		$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB
 		parent::tear_down();
 	}
@@ -58,7 +65,7 @@ class UninstallTest extends DeleteCase {
 	/**
 	 * Run uninstall.php as WordPress does.
 	 *
-	 * @return array{options:string[], tables:string[], meta:string[]} The lists the file holds.
+	 * @return array{options:string[], site_options:string[], tables:string[], meta:string[]} The lists the file holds.
 	 */
 	private function uninstall(): array {
 		if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
@@ -71,7 +78,7 @@ class UninstallTest extends DeleteCase {
 	}
 
 	/**
-	 * A scan, two holds, one deleted-record row and a scheduled step.
+	 * A scan, two holds, one deleted-record row, a scheduled step and a daily automatic scan.
 	 *
 	 * @return array<int,string> Attachment ID => md5 of its file.
 	 */
@@ -91,6 +98,7 @@ class UninstallTest extends DeleteCase {
 			)
 		);
 		wp_schedule_single_event( time() + 60, 'perfum_job_step', array( 'scan' ) );
+		( new Schedule( new Planner() ) )->set( 'daily' );
 		$hashes = array();
 		foreach ( $ids as $id ) {
 			$hashes[ $id ] = md5_file( get_attached_file( $id ) );
@@ -112,6 +120,14 @@ class UninstallTest extends DeleteCase {
 		foreach ( Lifecycle::stored()['options'] as $option ) {
 			$this->assertFalse( get_option( $option ), $option );
 		}
+		foreach ( Lifecycle::stored()['site_options'] as $option ) {
+			$this->assertFalse( get_site_option( $option ), $option );
+		}
+	}
+
+	private function assert_schedule_gone(): void {
+		$this->assertFalse( get_option( Schedule::OPTION ) );
+		$this->assertFalse( wp_next_scheduled( Schedule::HOOK ) );
 	}
 
 	private function assert_media_unchanged( array $hashes ): void {
@@ -127,6 +143,7 @@ class UninstallTest extends DeleteCase {
 		$this->assertSame( 2, $this->held_count() );
 		$this->assertSame( 1, $this->rows( 'deleted' ) );
 		$this->assertNotFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
+		$this->assertNotFalse( wp_next_scheduled( Schedule::HOOK ) );
 
 		$this->uninstall();
 
@@ -134,6 +151,7 @@ class UninstallTest extends DeleteCase {
 		$this->assert_options_gone();
 		$this->assertSame( 0, $this->held_count() );
 		$this->assertFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
+		$this->assert_schedule_gone();
 		$this->assert_media_unchanged( $hashes );
 	}
 
@@ -156,6 +174,7 @@ class UninstallTest extends DeleteCase {
 		$this->assertSame( 2, $this->held_count() );
 		$this->assert_options_gone();
 		$this->assertFalse( wp_next_scheduled( 'perfum_job_step', array( 'scan' ) ) );
+		$this->assert_schedule_gone();
 		$this->assert_media_unchanged( $hashes );
 	}
 
@@ -182,6 +201,32 @@ class UninstallTest extends DeleteCase {
 		$this->assertSame( array(), Lifecycle::verify() );
 		$this->assertSame( 1, $this->held_count() );
 		$this->assertFalse( get_option( 'perfum_keep_data' ) );
+		restore_current_blog();
+	}
+
+	public function test_removes_network_scan_state_and_every_sites_schedule(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$blog                    = self::factory()->blog->create();
+		$this->before['blogs'][] = $blog;
+		( new Schedule( new Planner() ) )->set( 'weekly' );
+		update_site_option( NetworkScreen::OPTION, array( 'status' => 'running' ) );
+		NetworkScreen::schedule();
+		$this->assertNotFalse( wp_next_scheduled( NetworkScreen::HOOK ) );
+		switch_to_blog( $blog );
+		Lifecycle::install();
+		( new Schedule( new Planner() ) )->set( 'daily' );
+		update_option( 'perfum_keep_data', '1' );
+		restore_current_blog();
+
+		$this->uninstall();
+
+		$this->assertFalse( get_site_option( NetworkScreen::OPTION ) );
+		$this->assertFalse( wp_next_scheduled( NetworkScreen::HOOK ) );
+		$this->assert_schedule_gone();
+		switch_to_blog( $blog );
+		$this->assert_schedule_gone();
 		restore_current_blog();
 	}
 
