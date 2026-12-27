@@ -237,8 +237,14 @@ class NetworkScanTest extends HoldCase {
 			$last = $planner->last();
 			$this->assertNotNull( $last );
 			$rows = array();
-			foreach ( ( new Store() )->page( (int) $last['id'], null, 'media_id', 'asc', 1, 100 ) as $row ) {
-				$rows[ $row['media_id'] ] = $row['state'];
+			for ( $page = 1; ; $page++ ) {
+				$batch = ( new Store() )->page( (int) $last['id'], null, 'media_id', 'asc', $page, 100 );
+				foreach ( $batch as $row ) {
+					$rows[ $row['media_id'] ] = $row['state'];
+				}
+				if ( count( $batch ) < 100 ) {
+					break;
+				}
 			}
 			return $rows;
 		} finally {
