@@ -80,7 +80,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 	public function test_fields_in_order_counts_and_no_file_names() {
 		$this->scan();
 		$this->assertSame(
-			array( 'Plugin version', 'WordPress version', 'PHP version', 'Multisite', 'WooCommerce', 'Page builders', 'Tables', 'Scan state', 'Last scan', 'Counts', 'Hold days' ),
+			array( 'Plugin version', 'WordPress version', 'PHP version', 'Multisite', 'WooCommerce', 'Page builders', 'Tables', 'Scan state', 'Last scan', 'Counts', 'Hold days', 'Scan automatically' ),
 			array_keys( Lifecycle::diagnostics() )
 		);
 		$text = Lifecycle::diagnostics_text();
@@ -89,6 +89,18 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'secret-name', $text );
 		$this->assertStringNotContainsString( wp_get_upload_dir()['basedir'], $text );
 		$this->assertStringNotContainsString( 'uploads', $text );
+	}
+
+	public function test_schedule_line_off_and_weekly() {
+		delete_option( 'perfum_schedule' );
+		$this->assertSame( 'Off; last run: never; next run: none', Lifecycle::diagnostics()['Scan automatically'] );
+		$schedule = new \Performant\UnusedMedia\Scan\Schedule( new \Performant\UnusedMedia\Scan\Planner( array() ) );
+		$schedule->set( 'weekly' );
+		update_option( 'perfum_schedule', array_merge( get_option( 'perfum_schedule' ), array( 'last_run' => time() - 60 ) ), false );
+		$line = Lifecycle::diagnostics()['Scan automatically'];
+		$this->assertMatchesRegularExpression( '/^Weekly; last run: (?!never).+; next run: (?!none).+$/', $line );
+		$schedule->clear();
+		delete_option( 'perfum_schedule' );
 	}
 
 	public function test_builders_tested_and_untested() {

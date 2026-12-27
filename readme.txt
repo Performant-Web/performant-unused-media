@@ -19,10 +19,15 @@ Performant Unused Media is in development and not yet released.
 
 No. A held file stays where it is and keeps loading on your site. WordPress's own media trash is off unless the MEDIA_TRASH constant is set to true, and this plugin does not use it. A held file is deleted only when you choose to, and only after it has been held for 30 days.
 
+= Does the automatic scan hold or delete anything? =
+
+No. It only scans. Holding and deleting are always your choice.
+
 == Changelog ==
 
 = 0.1.0 =
 * In development.
+* "Scan automatically" on Media → Unused Media: choose Off, Daily or Weekly, and see the last and next run and why a run did not start. It only scans; the schedule also shows in the diagnostics.
 * Restoring a held file works while a scan runs, and a held file's "deletable from" date follows the perfum_hold_days filter.
 * Delete keeps a held file whose uploads folder is not writable, and says why, instead of removing only its media entry.
 * Copy diagnostics says when the copy fails, and falls back to select-and-copy when the clipboard refuses.

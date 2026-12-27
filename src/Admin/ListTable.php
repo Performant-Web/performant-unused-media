@@ -330,7 +330,8 @@ final class ListTable extends WP_List_Table {
 			}
 		}
 		if ( $ids ) {
-			_prime_post_caches( array_values( array_unique( array_map( 'intval', $ids ) ) ) );
+			// Terms are never shown here; skipping them saves two queries a page.
+			_prime_post_caches( array_values( array_unique( array_map( 'intval', $ids ) ) ), false, true );
 		}
 	}
 }

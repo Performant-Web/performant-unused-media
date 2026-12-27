@@ -13,6 +13,7 @@ use Performant\UnusedMedia\Hold\Holder;
 use Performant\UnusedMedia\Results\Store;
 use Performant\UnusedMedia\Scan\Index;
 use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Scan\Schedule;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -92,6 +93,22 @@ final class Api {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'status' ),
 				'permission_callback' => $can,
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/schedule',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'schedule' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'interval' => array(
+						'type'     => 'string',
+						'enum'     => array( 'off', 'daily', 'weekly' ),
+						'required' => true,
+					),
+				),
 			)
 		);
 		$this->hold_routes( $can );
@@ -366,6 +383,17 @@ final class Api {
 			return new WP_Error( 'perfum_not_failed', __( 'The last scan did not fail, so there is nothing to resume.', 'performant-unused-media' ), array( 'status' => 409 ) );
 		}
 		return $this->accepted();
+	}
+
+	/**
+	 * POST /schedule: choose the automatic scan interval and return its status.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function schedule( WP_REST_Request $request ): WP_REST_Response {
+		$schedule = new Schedule( $this->planner );
+		$schedule->set( (string) $request['interval'] );
+		return new WP_REST_Response( $schedule->status(), 200 );
 	}
 
 	/**

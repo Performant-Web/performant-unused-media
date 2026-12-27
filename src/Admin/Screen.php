@@ -10,6 +10,7 @@ namespace Performant\UnusedMedia\Admin;
 use Performant\UnusedMedia\Hold\Deleter;
 use Performant\UnusedMedia\Lifecycle;
 use Performant\UnusedMedia\Scan\Planner;
+use Performant\UnusedMedia\Scan\Schedule;
 
 /**
  * One page, six states, checked in order. Assets load on this page only.
@@ -103,13 +104,17 @@ final class Screen {
 			$this->install_error( $missing );
 		} elseif ( $running ) {
 			$this->progress( $status );
+			$this->schedule_control();
 			$this->results( $last, false );
 		} elseif ( 'failed' === $status['state'] ) {
 			$this->failed( $status );
+			$this->schedule_control();
 			$this->results( $last, false );
 		} elseif ( ! $last ) {
 			$this->button_row( __( 'No scan yet. Scan reads your posts, settings and widgets to find which media files are in use. Nothing is changed.', 'performant-unused-media' ), array( '/scan' => __( 'Scan', 'performant-unused-media' ) ) );
+			$this->schedule_control();
 		} else {
+			$this->schedule_control();
 			$this->results( $last, 'cancelled' === $status['state'] );
 		}
 		$this->diagnostics( $missing );
@@ -117,6 +122,66 @@ final class Screen {
 			$this->keep_data_form();
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * "Scan automatically": the interval, a Save button (no save on change) and what the last runs did (F10).
+	 */
+	private function schedule_control(): void {
+		$status = ( new Schedule( $this->planner ) )->status();
+		$names  = array(
+			'off'    => __( 'Off', 'performant-unused-media' ),
+			'daily'  => __( 'Daily', 'performant-unused-media' ),
+			'weekly' => __( 'Weekly', 'performant-unused-media' ),
+		);
+		echo '<p class="perfum-schedule"><label for="perfum-schedule-interval">' . esc_html__( 'Scan automatically', 'performant-unused-media' ) . '</label> ';
+		echo '<select id="perfum-schedule-interval">';
+		foreach ( $names as $value => $label ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $value ), selected( $status['interval'], $value, false ), esc_html( $label ) );
+		}
+		echo '</select> <button type="button" class="button" id="perfum-schedule-save">' . esc_html__( 'Save', 'performant-unused-media' ) . '</button></p>';
+		echo '<div id="perfum-schedule-texts">';
+		foreach ( self::schedule_lines( $status ) as $line ) {
+			echo '<p>' . esc_html( $line ) . '</p>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * The sentences under the control, from Schedule::status().
+	 *
+	 * @param array<string,mixed> $status Schedule status.
+	 * @return string[]
+	 */
+	public static function schedule_lines( array $status ): array {
+		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		$last   = (int) $status['last_run'];
+		$when   = $last > 0 ? (string) wp_date( $format, $last ) : '';
+		$lines  = array();
+		if ( 'off' !== $status['interval'] && $status['next_run'] ) {
+			/* translators: %s: date and time */
+			$lines[] = sprintf( __( 'Next automatic scan: %s.', 'performant-unused-media' ), wp_date( $format, (int) $status['next_run'] ) );
+		}
+		if ( $last > 0 ) {
+			/* translators: %s: date and time */
+			$lines[] = sprintf( __( 'Last automatic scan: %s.', 'performant-unused-media' ), $when );
+			$why     = array(
+				/* translators: %s: date and time */
+				'running'        => __( 'The automatic scan on %s did not start because a scan was already running.', 'performant-unused-media' ),
+				/* translators: %s: date and time */
+				'failed'         => __( 'The automatic scan on %s did not start because the last scan failed. Choose Resume to finish it.', 'performant-unused-media' ),
+				/* translators: %s: date and time */
+				'tables_missing' => __( "The automatic scan on %s did not start because the plugin's tables are missing.", 'performant-unused-media' ),
+			);
+			if ( isset( $why[ $status['last_result'] ] ) ) {
+				$lines[] = sprintf( $why[ $status['last_result'] ], $when );
+			}
+		}
+		if ( ! empty( $status['overdue'] ) ) {
+			/* translators: %s: date and time of the run that did not happen, or "never" */
+			$lines[] = sprintf( __( "WordPress's scheduler has not run on this site since %s, so the automatic scan is waiting. Scan still works.", 'performant-unused-media' ), $last > 0 ? $when : __( 'this was set', 'performant-unused-media' ) );
+		}
+		return $lines;
 	}
 
 	/**
@@ -304,6 +369,7 @@ final class Screen {
 			'copied'         => __( 'Diagnostics copied.', 'performant-unused-media' ),
 			'copyFailed'     => __( 'Could not copy. Select the text and copy it.', 'performant-unused-media' ),
 			'none'           => __( 'none', 'performant-unused-media' ),
+			'saved'          => __( 'Saved.', 'performant-unused-media' ),
 		);
 	}
 

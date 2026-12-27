@@ -388,6 +388,32 @@
 		} );
 	} );
 
+	// Save the interval, then take the texts under it from a fresh copy of this page, so dates keep the site's format.
+	var saveSchedule = document.getElementById( 'perfum-schedule-save' );
+	if ( saveSchedule ) {
+		saveSchedule.addEventListener( 'click', function () {
+			var select = document.getElementById( 'perfum-schedule-interval' );
+			notice( '' );
+			saveSchedule.disabled = true;
+			wp.apiFetch( { path: base + '/schedule', method: 'POST', data: { interval: select.value } } ).then( function () {
+				return window.fetch( window.location.href, { credentials: 'same-origin' } ).then( function ( r ) {
+					return r.text();
+				} );
+			} ).then( function ( html ) {
+				var fresh = new DOMParser().parseFromString( html, 'text/html' ).getElementById( 'perfum-schedule-texts' );
+				var texts = document.getElementById( 'perfum-schedule-texts' );
+				if ( fresh && texts ) {
+					texts.innerHTML = fresh.innerHTML;
+				}
+				saveSchedule.disabled = false;
+				wp.a11y.speak( window.perfumText.saved );
+			}, function ( error ) {
+				notice( error.message );
+				saveSchedule.disabled = false;
+			} );
+		} );
+	}
+
 	var copy = document.getElementById( 'perfum-copy-diagnostics' );
 	if ( copy ) {
 		copy.addEventListener( 'click', function () {
