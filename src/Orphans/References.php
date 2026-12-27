@@ -15,6 +15,7 @@ use Performant\UnusedMedia\Scan\Planner;
 use Performant\UnusedMedia\Sources\Content;
 use Performant\UnusedMedia\Sources\Meta;
 use RuntimeException;
+use Throwable;
 
 /**
  * Reads only: post content, post meta and options whose value mentions the uploads folder, by ID cursor.
@@ -255,6 +256,8 @@ final class References {
 	 *
 	 * @param int                             $scan_id Listing.
 	 * @param array<string,array<int,string>> $hits    Path => labels.
+	 *
+	 * @throws Throwable When a write fails; the rows already written are put back first.
 	 */
 	private function store_places( int $scan_id, array $hits ): void {
 		global $wpdb;
@@ -266,16 +269,39 @@ final class References {
 		$marks = implode( ',', array_fill( 0, count( $paths ), '%s' ) );
 		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT id, path, places, places_count FROM {$table} WHERE scan_id = %d AND path IN ({$marks})", array_merge( array( $scan_id ), $paths ) ) ); // phpcs:ignore WordPress.DB
 		$this->check_error();
-		foreach ( (array) $rows as $row ) {
-			$new    = $hits[ $row->path ];
-			$kept   = array_slice( array_merge( (array) json_decode( (string) $row->places, true ), $new ), 0, self::MAX_PLACES );
-			$update = array(
-				'places'       => wp_json_encode( $kept ),
-				'places_count' => (int) $row->places_count + count( $new ),
-			);
-			$wpdb->update( $table, $update, array( 'id' => (int) $row->id ) ); // phpcs:ignore WordPress.DB
-			$this->check_error();
+		$written = array();
+		try {
+			foreach ( (array) $rows as $row ) {
+				$this->write_places( $table, $row, $hits[ $row->path ] );
+				$written[] = $row;
+			}
+		} catch ( Throwable $e ) {
+			// The failed step is run again from the same cursor, so these rows would count its places twice.
+			foreach ( $written as $row ) {
+				$this->write_places( $table, $row, array() );
+			}
+			throw $e;
 		}
+	}
+
+	/**
+	 * Set one row's places to its stored places plus the new labels; with no new labels, the stored ones.
+	 *
+	 * @param string            $table  Orphans table.
+	 * @param object            $row    Row as read before the batch (id, places, places_count).
+	 * @param array<int,string> $labels Labels to add.
+	 *
+	 * @phpstan-param object{id:string,places:string,places_count:string} $row
+	 */
+	private function write_places( string $table, object $row, array $labels ): void {
+		global $wpdb;
+		$kept   = array_slice( array_merge( (array) json_decode( (string) $row->places, true ), $labels ), 0, self::MAX_PLACES );
+		$update = array(
+			'places'       => wp_json_encode( $kept ),
+			'places_count' => (int) $row->places_count + count( $labels ),
+		);
+		$wpdb->update( $table, $update, array( 'id' => (int) $row->id ) ); // phpcs:ignore WordPress.DB
+		$this->check_error();
 	}
 
 	/**
