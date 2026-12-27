@@ -131,7 +131,7 @@ class OrphanFinderTest extends WP_UnitTestCase {
 		$row = $wpdb->get_row( 'SELECT * FROM ' . Lifecycle::table( 'orphans' ) ); // phpcs:ignore WordPress.DB
 		$this->assertSame( '4', $row->size );
 		$this->assertSame( gmdate( 'Y-m-d H:i:s', filemtime( $this->base . '/2024/05/stray.jpg' ) ), $row->modified );
-		$this->assertSame( 'cant_tell', $row->state );
+		$this->assertSame( 'unreferenced', $row->state );
 		$this->assertSame( (string) $finder->status()['scan_id'], $row->scan_id );
 		$this->assertTrue( $finder->status()['finished'] );
 	}

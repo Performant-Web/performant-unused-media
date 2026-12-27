@@ -237,6 +237,7 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 | # | Component | Responsibility | Depends on |
 | --- | --- | --- | --- |
 | 15 | `Orphans\Finder` | Lists, in batches, the files in the standard `uploads` year and month folders that no media entry owns, reads only names, sizes and dates, and gives each a state by the same sources; has no action that changes a file | 2, 3 to 8, 9, Job runner (C5) |
+| 15a | `Orphans\References` (**v0.2**) | Gives each listed file its state and places by searching post content, post meta and options for its path; reads only | 3, 4, 15 |
 | 16 | `Scan\Schedule` | Starts a scan on the chosen interval (off, daily, weekly) through the planner; never holds or deletes | 1, 13 |
 | 17 | `Admin\NetworkScreen` | The Network Admin page: per-subsite last scan and counts, and "Scan all sites", one subsite at a time; no hold or delete | 1, 9, 13 |
 
@@ -269,6 +270,7 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 | `src/Api` | F1, F4 to F7 | administrator, developer |
 | `src/Lifecycle` | F8, §14 | administrator |
 | `src/Orphans/Finder` (**v0.2**) | F9 | administrator |
+| `src/Orphans/References` (**v0.2**) | F9 | administrator |
 | `src/Scan/Schedule` (**v0.2**) | F10 | administrator |
 | `src/Admin/NetworkScreen` (**v0.2**) | F11 | super admin |
 

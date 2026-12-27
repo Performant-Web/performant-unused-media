@@ -13,7 +13,7 @@ use WP_Error;
 
 /**
  * Reads directory listings, names, sizes and dates, and nothing else: no file is opened, moved or changed
- * (SPEC §7, Must never 5 and 6). Rows get the state "cant_tell" until the references phase exists.
+ * (SPEC §7, Must never 5 and 6). Rows start as "cant_tell"; References gives each its state after the listing.
  */
 final class Finder {
 
@@ -31,12 +31,21 @@ final class Finder {
 	private int $limit;
 
 	/**
+	 * The references phases; built on the first step that needs it.
+	 *
+	 * @var References|null
+	 */
+	private ?References $references;
+
+	/**
 	 * Set the batch limit.
 	 *
-	 * @param int $limit Entries per step (SPEC §10: 2,000).
+	 * @param int             $limit      Entries per step (SPEC §10: 2,000).
+	 * @param References|null $references Reader of the references phases (default limits).
 	 */
-	public function __construct( int $limit = 2000 ) {
-		$this->limit = max( 1, $limit );
+	public function __construct( int $limit = 2000, ?References $references = null ) {
+		$this->limit      = max( 1, $limit );
+		$this->references = $references;
 	}
 
 	/**
@@ -124,6 +133,11 @@ final class Finder {
 	public function step( $cursor, array $args, float $deadline, array $data ): array {
 		unset( $args );
 		$scan_id = (int) ( $data['scan_id'] ?? 0 );
+		$phase   = (string) ( $data['phase'] ?? 'list' );
+		if ( 'list' !== $phase ) {
+			$this->references = $this->references ?? new References();
+			return $this->references->step( $phase, (int) $cursor, $deadline, $data );
+		}
 		if ( ! is_array( $cursor ) ) {
 			$purged = $this->purge( $scan_id );
 			return array(
@@ -149,18 +163,14 @@ final class Finder {
 		 */
 		do_action( 'perfum_orphans_step', count( $rows ) );
 
-		$finished = null === $cursor;
-		if ( $finished ) {
-			$data['phase'] = 'done';
+		$listed = null === $cursor;
+		if ( $listed ) {
+			$data['phase'] = 'refs_content';
 		}
 		return array(
-			'cursor'   => $finished ? array(
-				'folder' => '',
-				'after'  => '',
-			) : $cursor,
-			'done'     => $this->limit - $left,
-			'data'     => $data,
-			'finished' => $finished,
+			'cursor' => $listed ? 0 : $cursor,
+			'done'   => $this->limit - $left,
+			'data'   => $data,
 		);
 	}
 
