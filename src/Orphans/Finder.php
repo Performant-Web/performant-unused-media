@@ -14,8 +14,9 @@ use WP_Error;
 /**
  * Reads directory listings, names, sizes and dates, and nothing else: no file is opened, moved or changed
  * (SPEC §7, Must never 5 and 6). Rows start as "cant_tell"; References gives each its state after the listing.
+ * Not final: a test subclass replaces read_folder(), because root ignores chmod 000 (SPEC F9 criterion 6).
  */
-final class Finder {
+class Finder {
 
 	public const JOB = 'orphans';
 
@@ -192,7 +193,7 @@ final class Finder {
 				continue;
 			}
 			$after = $folder === $cursor['folder'] ? $cursor['after'] : '';
-			$names = is_readable( $base . '/' . $folder ) ? scandir( $base . '/' . $folder ) : false;
+			$names = $this->read_folder( $base . '/' . $folder );
 			if ( false === $names ) {
 				$this->note_unreadable( $data, $folder );
 				continue;
@@ -216,6 +217,16 @@ final class Finder {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Names in one folder, or false when it cannot be read. The only place a folder is listed.
+	 *
+	 * @param string $path Absolute folder path.
+	 * @return string[]|false
+	 */
+	protected function read_folder( string $path ) {
+		return is_readable( $path ) ? scandir( $path ) : false;
 	}
 
 	/**

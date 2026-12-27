@@ -181,6 +181,23 @@ class OrphanFinderTest extends WP_UnitTestCase {
 		$this->assertSame( $expected, $this->paths() );
 	}
 
+	/**
+	 * Runs as root too: the folder is unreadable by decree, not by mode, so this case never skips.
+	 */
+	public function test_unreadable_folder_is_named_and_the_rest_listed_as_root() {
+		$this->put( '2024/04/locked.jpg' );
+		$this->put( '2024/05/open.jpg' );
+		$finder = new class() extends Finder {
+			protected function read_folder( string $path ) {
+				return str_ends_with( $path, '/2024/04' ) ? false : parent::read_folder( $path );
+			}
+		};
+		$this->list_all( $finder );
+		$this->assertSame( array( '2024/04' ), $finder->status()['unreadable'] );
+		$this->assertSame( 1, $finder->status()['unreadable_count'] );
+		$this->assertSame( array( '2024/05/open.jpg' ), $this->paths() );
+	}
+
 	public function test_unreadable_folder_is_named_and_the_rest_listed() {
 		if ( function_exists( 'posix_geteuid' ) && 0 === posix_geteuid() ) {
 			$this->markTestSkipped( 'Running as root: chmod 000 does not make a folder unreadable.' );
