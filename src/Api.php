@@ -112,6 +112,7 @@ final class Api {
 				),
 			)
 		);
+		$this->orphan_routes( $can );
 		$this->network_routes();
 		$this->hold_routes( $can );
 		$this->delete_routes( $can );
@@ -617,6 +618,169 @@ final class Api {
 		if ( $ids ) {
 			_prime_post_caches( array_values( array_unique( array_map( 'intval', $ids ) ) ) );
 		}
+	}
+
+	/**
+	 * The two orphan routes. None takes a file path: nothing can act on a listed file (F9, SPEC §7).
+	 *
+	 * @param callable $can Permission callback.
+	 */
+	private function orphan_routes( callable $can ): void {
+		register_rest_route(
+			self::NAMESPACE,
+			'/orphans/scan',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'orphans_scan' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'action' => array(
+						'type'    => 'string',
+						'enum'    => array( 'start', 'cancel', 'resume' ),
+						'default' => 'start',
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/orphans',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'orphans' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'page'  => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+						'default' => 1,
+					),
+					'state' => array(
+						'type'    => 'string',
+						'enum'    => array( 'all', 'referenced', 'unreferenced', 'cant_tell' ),
+						'default' => 'all',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /orphans/scan: start, cancel or resume the listing.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function orphans_scan( WP_REST_Request $request ) {
+		$finder = new Orphans\Finder();
+		$action = (string) $request['action'];
+		if ( 'cancel' === $action ) {
+			return $finder->cancel()
+				? new WP_REST_Response( $finder->status(), 200 )
+				: new WP_Error( 'perfum_orphans_not_running', __( 'No file listing is running.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		if ( 'resume' === $action ) {
+			return $finder->resume()
+				? new WP_REST_Response( $finder->status(), 202 )
+				: new WP_Error( 'perfum_orphans_not_failed', __( 'The last file listing did not stop early, so there is nothing to resume.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		$missing = Lifecycle::verify();
+		if ( $missing ) {
+			return $this->orphan_tables_missing( $missing );
+		}
+		$started = $finder->start();
+		if ( is_wp_error( $started ) ) {
+			return new WP_Error( 'perfum_orphans_running', __( 'A file listing is already running.', 'performant-unused-media' ), array( 'status' => 409 ) );
+		}
+		return new WP_REST_Response( $finder->status(), 202 );
+	}
+
+	/**
+	 * GET /orphans: one page of the current listing, 50 rows, largest first.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function orphans( WP_REST_Request $request ) {
+		global $wpdb;
+		$status = ( new Orphans\Finder() )->status();
+		$job    = Jobs::status( Orphans\Finder::JOB );
+		$counts = array(
+			'all'          => 0,
+			'referenced'   => 0,
+			'unreferenced' => 0,
+			'cant_tell'    => 0,
+		);
+		$body   = array(
+			'job'              => array(
+				'state'    => $status['state'],
+				'phase'    => $status['phase'],
+				'done'     => $status['done'],
+				'total'    => $status['total'],
+				'error'    => $status['error'],
+				'started'  => $job['started'] ? gmdate( 'c', (int) $job['started'] ) : null,
+				'finished' => $status['finished'] ? gmdate( 'c', (int) $job['updated'] ) : null,
+			),
+			'unreadable'       => $status['unreadable'],
+			'unreadable_count' => $status['unreadable_count'],
+			'counts'           => $counts,
+			'bytes'            => 0,
+			'items'            => array(),
+			'page'             => (int) $request['page'],
+			'pages'            => 0,
+		);
+		$scan   = (int) $status['scan_id'];
+		if ( ! $scan ) {
+			return new WP_REST_Response( $body, 200 );
+		}
+		$missing = Lifecycle::verify();
+		if ( $missing ) {
+			return $this->orphan_tables_missing( $missing );
+		}
+		$table = Lifecycle::table( 'orphans' );
+		$sums  = $wpdb->get_results( $wpdb->prepare( "SELECT state, COUNT(*) AS n, SUM(size) AS bytes FROM {$table} WHERE scan_id = %d GROUP BY state", $scan ) ); // phpcs:ignore WordPress.DB
+		foreach ( (array) $sums as $sum ) {
+			if ( isset( $counts[ $sum->state ] ) ) {
+				$counts[ $sum->state ] = (int) $sum->n;
+			}
+			$counts['all'] += (int) $sum->n;
+			$body['bytes'] += (int) $sum->bytes;
+		}
+		$state = (string) $request['state'];
+		$total = $counts[ $state ];
+		$where = 'all' === $state ? '' : $wpdb->prepare( ' AND state = %s', $state );
+		$rows  = $total ? $wpdb->get_results( $wpdb->prepare( "SELECT path, size, modified, state, cause, places, places_count FROM {$table} WHERE scan_id = %d{$where} ORDER BY size DESC, path ASC LIMIT %d OFFSET %d", $scan, self::PER_PAGE, ( (int) $request['page'] - 1 ) * self::PER_PAGE ) ) : array(); // phpcs:ignore WordPress.DB
+		$base  = trailingslashit( wp_get_upload_dir()['baseurl'] );
+		foreach ( (array) $rows as $row ) {
+			$places          = json_decode( (string) $row->places, true );
+			$body['items'][] = array(
+				'path'         => $row->path,
+				'url'          => $base . $row->path,
+				'size'         => (int) $row->size,
+				'modified'     => gmdate( 'c', (int) strtotime( $row->modified . ' UTC' ) ),
+				'state'        => $row->state,
+				'cause'        => $row->cause,
+				'places'       => is_array( $places ) ? array_values( $places ) : array(),
+				'places_count' => (int) $row->places_count,
+			);
+		}
+		$body['counts'] = $counts;
+		$body['pages']  = (int) ceil( $total / self::PER_PAGE );
+		return new WP_REST_Response( $body, 200 );
+	}
+
+	/**
+	 * 503 naming the missing tables.
+	 *
+	 * @param string[] $missing Short table names.
+	 */
+	private function orphan_tables_missing( array $missing ): WP_Error {
+		return new WP_Error(
+			'perfum_tables_missing',
+			/* translators: %s: table names */
+			sprintf( __( 'Database tables are missing: %s. Deactivate and activate the plugin to create them.', 'performant-unused-media' ), implode( ', ', $missing ) ),
+			array( 'status' => 503 )
+		);
 	}
 
 	/**
