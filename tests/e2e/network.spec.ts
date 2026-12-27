@@ -1,0 +1,63 @@
+import { test, expect, type BrowserContext } from '@wordpress/e2e-test-utils-playwright';
+import { testsCli, wpCli } from './utils/debug-log';
+import { submitLoginForm } from './utils/login';
+
+// The network page's main flow (SPEC §12 F11): the super admin scans every subsite, and the page is
+// read-only. Needs a multisite stack (MULTISITE=on WP_PORT=80 bin/dev up); on single site it skips.
+const NETWORK_SCREEN = 'wp-admin/network/settings.php?page=performant-unused-media-network';
+const SUBADMIN = 'perfum_e2e_subadmin';
+const SUBADMIN_PASSWORD = 'perfum-e2e-subadmin-pass';
+
+const isMultisite = (): boolean => testsCli( `wp eval 'echo is_multisite() ? "1" : "0";'` ).trim() === '1';
+
+// Hold, restore and delete are the site's controls; the network page must have none of them.
+const FORBIDDEN_CONTROL = /^(Hold|Restore|Delete)\b/;
+
+test.describe( 'Network Admin: Unused Media (F11)', () => {
+	// Decided when the file loads, so a single-site run reports the skip and does not start the tests.
+	test.skip( ! isMultisite(), 'needs MULTISITE=on' );
+
+	test.beforeAll( () => {
+		// A subsite administrator who is not a super admin: an administrator of the main site, which is
+		// one of the network's sites, and not in the super admins list.
+		wpCli( `user delete ${ SUBADMIN } --yes` );
+		wpCli( `user create ${ SUBADMIN } perfum-e2e-subadmin@example.test --role=administrator --user_pass=${ SUBADMIN_PASSWORD }` );
+	} );
+
+	test.afterAll( () => {
+		wpCli( `user delete ${ SUBADMIN } --yes` );
+	} );
+
+	test( 'the super admin scans all sites; each row links to that site and the page has no hold, restore or delete', async ( { page } ) => {
+		await page.goto( NETWORK_SCREEN );
+		await page.getByRole( 'button', { name: 'Scan all sites', exact: true } ).click();
+
+		// The page polls while the scan runs and says when it has finished; the web-first assertion waits.
+		await expect( page.locator( '#perfum-network[data-polling="0"]' ) ).toBeVisible( { timeout: 90_000 } );
+		await expect( page.locator( '#perfum-network-state' ) ).toContainText( 'Network scan finished' );
+		await expect( page.locator( 'table tbody td', { hasText: 'Done' } ).first() ).toBeVisible();
+		await expect( page.locator( 'table tbody td', { hasText: 'Queued' } ) ).toHaveCount( 0 );
+
+		// A row's link opens that site's own Unused Media screen.
+		const rowLink = page.locator( 'table tbody a[href*="upload.php?page=performant-unused-media"]' ).first();
+		await rowLink.click();
+		await expect( page ).toHaveURL( /upload\.php\?page=performant-unused-media/ );
+		await page.goBack();
+
+		// Read-only: no hold, restore or delete control on the network screen.
+		await expect( page.getByRole( 'button', { name: FORBIDDEN_CONTROL } ) ).toHaveCount( 0 );
+		await expect( page.getByRole( 'link', { name: FORBIDDEN_CONTROL } ) ).toHaveCount( 0 );
+	} );
+
+	test( 'a subsite administrator who is not a super admin is refused the network page', async ( { browser } ) => {
+		const context: BrowserContext = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			await submitLoginForm( await context.newPage(), SUBADMIN, SUBADMIN_PASSWORD );
+			const response = await context.request.get( `/${ NETWORK_SCREEN }` );
+			expect( response.status(), 'a non-super admin gets 403 on the network page' ).toBe( 403 );
+			expect( await response.text() ).not.toContain( 'Scan all sites' );
+		} finally {
+			await context.close();
+		}
+	} );
+} );
