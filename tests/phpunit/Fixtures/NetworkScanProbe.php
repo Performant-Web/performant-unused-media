@@ -31,6 +31,20 @@ class NetworkScanProbe {
 	public static array $overlap = array();
 
 	/**
+	 * Every batch, in the order it ran, as blog IDs
+	 *
+	 * @var int[]
+	 */
+	public static array $trace = array();
+
+	/**
+	 * Batches run so far, per blog
+	 *
+	 * @var array<int,int>
+	 */
+	public static array $calls = array();
+
+	/**
 	 * Blog whose source throws
 	 *
 	 * @var int
@@ -73,7 +87,11 @@ class NetworkScanProbe {
 	 */
 	public function batch( int $after, float $deadline, array $scan ): array {
 		unset( $after, $deadline, $scan );
-		$blog = get_current_blog_id();
+		$blog                 = get_current_blog_id();
+		self::$trace[]        = $blog;
+		$calls                = ( self::$calls[ $blog ] ?? 0 ) + 1;
+		self::$calls[ $blog ] = $calls;
+		// Two batches per blog: the runner must stay on this blog until its job is done.
 		if ( ! in_array( $blog, self::$order, true ) ) {
 			foreach ( self::$order as $earlier ) {
 				switch_to_blog( $earlier );
@@ -99,7 +117,7 @@ class NetworkScanProbe {
 		return array(
 			'next'       => 1,
 			'done'       => 1,
-			'finished'   => true,
+			'finished'   => $calls >= 2,
 			'refs'       => $refs,
 			'unreadable' => array(),
 		);

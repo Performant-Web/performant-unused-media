@@ -11,6 +11,7 @@ use Performant\UnusedMedia\Admin\NetworkScreen;
 use Performant\UnusedMedia\Api;
 use Performant\UnusedMedia\Core\Jobs;
 use Performant\UnusedMedia\Lifecycle;
+use Performant\UnusedMedia\Results\Store;
 use Performant\UnusedMedia\Scan\Classifier;
 use Performant\UnusedMedia\Scan\Planner;
 use Performant\UnusedMedia\Tests\Fixtures\HoldCase;
@@ -36,6 +37,8 @@ class NetworkScanTest extends HoldCase {
 		parent::set_up();
 		NetworkScanProbe::$order   = array();
 		NetworkScanProbe::$overlap = array();
+		NetworkScanProbe::$trace   = array();
+		NetworkScanProbe::$calls   = array();
 		NetworkScanProbe::$fail_on = 0;
 		NetworkScanProbe::$refs    = array();
 		delete_site_option( NetworkScreen::OPTION );
@@ -91,12 +94,14 @@ class NetworkScanTest extends HoldCase {
 	 * A subsite with the plugin's tables and one attachment. Returns the blog ID.
 	 *
 	 * @param string $title Attachment title.
+	 * @param int    $pad   Posts made first, so this site's attachment gets its own ID.
 	 */
-	private function site( string $title ): int {
+	private function site( string $title, int $pad = 0 ): int {
 		$site          = self::factory()->blog->create();
 		$this->sites[] = $site;
 		switch_to_blog( $site );
 		Lifecycle::activate();
+		self::factory()->post->create_many( $pad );
 		remove_filter( 'get_attached_file', array( $this, 'attached_file' ), 10 );
 		add_filter( 'get_attached_file', array( $this, 'attached_file' ), 10, 2 );
 		NetworkScanProbe::$refs[ $site ] = $this->media( 1, $title );
@@ -140,8 +145,8 @@ class NetworkScanTest extends HoldCase {
 	public function test_sites_scan_one_at_a_time_in_order_each_with_its_own_results(): void {
 		$this->multisite();
 		$a = $this->site( 'Alpha' );
-		$b = $this->site( 'Beta' );
-		$c = $this->site( 'Gamma' );
+		$b = $this->site( 'Beta', 2 );
+		$c = $this->site( 'Gamma', 4 );
 		$this->super_admin();
 		$planner = $this->network_planner();
 		$screen  = new NetworkScreen( $planner );
@@ -161,14 +166,106 @@ class NetworkScanTest extends HoldCase {
 		$this->assertSame( array( $a, $b, $c ), array_slice( $expected, -3 ) );
 		$this->assertSame( $expected, NetworkScanProbe::$order );
 		$this->assertSame( array(), NetworkScanProbe::$overlap );
+		// Each site takes two batches, both before the runner moves to the next site.
+		$trace = array();
+		foreach ( $expected as $id ) {
+			array_push( $trace, $id, $id );
+		}
+		$this->assertSame( $trace, NetworkScanProbe::$trace );
 		foreach ( $expected as $id ) {
 			$this->assertSame( 'done', NetworkScreen::state()['sites'][ $id ]['state'] );
-			switch_to_blog( $id );
-			$last = $planner->last();
-			$this->assertNotNull( $last );
-			restore_current_blog();
 		}
 		$this->assertSame( 0, count( NetworkScreen::state()['queue'] ) );
+
+		$media = array();
+		foreach ( array( $a, $b, $c ) as $site ) {
+			$media[ $site ] = NetworkScanProbe::$refs[ $site ][0];
+		}
+		$this->assertCount( 3, array_unique( $media ) );
+		$this->assertSame( array(), $this->results_of( 1, $planner ) );
+		foreach ( $media as $site => $own ) {
+			// Blog-local IDs can collide across sites, so "not another site's ID" is not checked by ID alone.
+			$rows = $this->results_of( $site, $planner );
+			$this->assertSame( $this->attachments_of( $site ), array_keys( $rows ), "Site $site results are its own media" );
+			$used = array_keys( array_filter( $rows, static fn( string $state ): bool => 'used' === $state ) );
+			$this->assertSame( array( $own ), $used, "Only site $site's own media is used there" );
+		}
+
+		$before = $this->results_of( $a, $planner );
+		$this->scan_one_site( $b, $planner );
+		$this->assertSame( $before, $this->results_of( $a, $planner ), 'Scanning Beta changed Alpha' );
+		$this->assertSame( $this->attachments_of( $b ), array_keys( $this->results_of( $b, $planner ) ) );
+	}
+
+	/**
+	 * The attachment IDs in a subsite's own tables, ascending.
+	 *
+	 * @param int $site Blog ID.
+	 * @return int[]
+	 */
+	private function attachments_of( int $site ): array {
+		switch_to_blog( $site );
+		try {
+			$ids = array_map(
+				'intval',
+				get_posts(
+					array(
+						'post_type'   => 'attachment',
+						'post_status' => 'any',
+						'numberposts' => -1,
+						'fields'      => 'ids',
+					)
+				)
+			);
+			sort( $ids );
+			return $ids;
+		} finally {
+			restore_current_blog();
+		}
+	}
+
+	/**
+	 * A site's results from its last scan, as media ID => state.
+	 *
+	 * @param int     $site    Blog ID.
+	 * @param Planner $planner Scan job.
+	 * @return array<int,string>
+	 */
+	private function results_of( int $site, Planner $planner ): array {
+		switch_to_blog( $site );
+		try {
+			$last = $planner->last();
+			$this->assertNotNull( $last );
+			$rows = array();
+			foreach ( ( new Store() )->page( (int) $last['id'], null, 'media_id', 'asc', 1, 100 ) as $row ) {
+				$rows[ $row['media_id'] ] = $row['state'];
+			}
+			return $rows;
+		} finally {
+			restore_current_blog();
+		}
+	}
+
+	/**
+	 * Scan one subsite alone, as its own scan job would.
+	 *
+	 * @param int     $site    Blog ID.
+	 * @param Planner $planner Scan job.
+	 */
+	private function scan_one_site( int $site, Planner $planner ): void {
+		switch_to_blog( $site );
+		try {
+			$planner->start();
+			for ( $i = 0; $i < 100; $i++ ) {
+				Jobs::run_step( Planner::JOB );
+				if ( 'done' === $planner->status()['state'] ) {
+					break;
+				}
+			}
+			$this->assertSame( 'done', $planner->status()['state'] );
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	public function test_a_failing_site_is_recorded_and_the_others_finish(): void {
