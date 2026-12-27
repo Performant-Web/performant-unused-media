@@ -20,6 +20,41 @@ use WP_UnitTestCase;
 class OrphanFilesUntouchedTest extends WP_UnitTestCase {
 
 	/**
+	 * This test's uploads folder, removed in tear_down even when an assertion fails.
+	 *
+	 * @var string
+	 */
+	private string $base = '';
+
+	/**
+	 * The upload_dir filter this test added, removed in tear_down.
+	 *
+	 * @var callable|null
+	 */
+	private $filter = null;
+
+	public function tear_down() {
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Lifecycle::table( 'orphans' ) ); // phpcs:ignore WordPress.DB
+		delete_option( 'perfum_orphans' );
+		if ( $this->filter ) {
+			remove_filter( 'upload_dir', $this->filter );
+		}
+		if ( '' !== $this->base && is_dir( $this->base ) ) {
+			$items = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->base, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::CHILD_FIRST );
+			foreach ( $items as $item ) {
+				if ( $item->isDir() ) {
+					rmdir( $item->getPathname() );
+				} else {
+					unlink( $item->getPathname() );
+				}
+			}
+			rmdir( $this->base );
+		}
+		parent::tear_down();
+	}
+
+	/**
 	 * Relative path => md5 and mtime of every file under uploads.
 	 *
 	 * @param string $base Uploads base directory.
@@ -43,12 +78,13 @@ class OrphanFilesUntouchedTest extends WP_UnitTestCase {
 		if ( Lifecycle::verify() ) {
 			Lifecycle::install();
 		}
-		$base   = sys_get_temp_dir() . '/perfum-untouched-' . getmypid();
-		$filter = static function ( $dirs ) use ( $base ) {
+		$base         = sys_get_temp_dir() . '/perfum-untouched-' . getmypid();
+		$this->base   = $base;
+		$this->filter = static function ( $dirs ) use ( $base ) {
 			$dirs['basedir'] = $base;
 			return $dirs;
 		};
-		add_filter( 'upload_dir', $filter );
+		add_filter( 'upload_dir', $this->filter );
 		wp_mkdir_p( $base . '/2024/05' );
 		file_put_contents( $base . '/2024/05/untouched.jpg', 'keep me' );
 		touch( $base . '/2024/05/untouched.jpg', 1700000000 );
@@ -62,15 +98,6 @@ class OrphanFilesUntouchedTest extends WP_UnitTestCase {
 		}
 		$this->assertTrue( $finder->status()['finished'] );
 		$this->assertSame( $before, $this->snapshot( $base ) );
-
-		global $wpdb;
-		$wpdb->query( 'DELETE FROM ' . Lifecycle::table( 'orphans' ) ); // phpcs:ignore WordPress.DB
-		unlink( $base . '/2024/05/untouched.jpg' );
-		rmdir( $base . '/2024/05' );
-		rmdir( $base . '/2024' );
-		rmdir( $base );
-		remove_filter( 'upload_dir', $filter );
-		delete_option( 'perfum_orphans' );
 	}
 
 	public function test_the_source_names_no_file_changing_function() {
