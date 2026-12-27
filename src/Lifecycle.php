@@ -346,13 +346,14 @@ final class Lifecycle {
 	/**
 	 * Everything the plugin stores, for uninstall (SPEC §9 Data).
 	 *
-	 * @return array{options:string[], tables:string[], meta:string[]}
+	 * @return array{options:string[], site_options:string[], tables:string[], meta:string[]}
 	 */
 	public static function stored(): array {
 		return array(
-			'options' => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', self::VERSION_OPTION, self::ERROR_OPTION ),
-			'tables'  => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
-			'meta'    => array( '_perfum_held' ),
+			'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', self::VERSION_OPTION, self::ERROR_OPTION, Scan\Schedule::OPTION ),
+			'site_options' => array( Admin\NetworkScreen::OPTION ),
+			'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+			'meta'         => array( '_perfum_held' ),
 		);
 	}
 }
