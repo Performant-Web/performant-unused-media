@@ -99,6 +99,17 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( '1', get_post_meta( $id, '_perfum_held', true ) );
 	}
 
+	public function test_deactivate_removes_schedule_event_and_activate_restores_it() {
+		$schedule = new \Performant\UnusedMedia\Scan\Schedule( new \Performant\UnusedMedia\Scan\Planner() );
+		$schedule->set( 'weekly' );
+		Lifecycle::deactivate();
+		$this->assertFalse( wp_next_scheduled( 'perfum_scheduled_scan' ) );
+		$this->assertSame( 'weekly', get_option( 'perfum_schedule' )['interval'] );
+		Lifecycle::activate();
+		$this->assertNotFalse( wp_next_scheduled( 'perfum_scheduled_scan' ) );
+		$schedule->set( 'off' );
+	}
+
 	public function test_subsite_activation_is_per_site() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only.' );

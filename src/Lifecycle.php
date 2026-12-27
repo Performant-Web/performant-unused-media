@@ -30,6 +30,7 @@ final class Lifecycle {
 	public static function activate(): void {
 		self::install();
 		Core\Jobs::reschedule_running( 'scan' );
+		( new Scan\Schedule( new Scan\Planner() ) )->restore();
 	}
 
 	/**
@@ -37,6 +38,7 @@ final class Lifecycle {
 	 */
 	public static function deactivate(): void {
 		Core\Jobs::unschedule( 'scan' );
+		( new Scan\Schedule( new Scan\Planner() ) )->clear();
 	}
 
 	/**

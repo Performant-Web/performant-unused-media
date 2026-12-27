@@ -33,6 +33,7 @@ final class Plugin {
 
 		$planner = new Scan\Planner();
 		$planner->register();
+		( new Scan\Schedule( $planner ) )->register();
 		( new Api( $planner ) )->register();
 		if ( is_admin() ) {
 			( new Admin\Screen( $planner ) )->register();
