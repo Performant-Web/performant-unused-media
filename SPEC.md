@@ -240,6 +240,7 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 | 15a | `Orphans\References` (**v0.2**) | Gives each listed file its state and places by searching post content, post meta and options for its path; reads only | 3, 4, 15 |
 | 16 | `Scan\Schedule` | Starts a scan on the chosen interval (off, daily, weekly) through the planner; never holds or deletes | 1, 13 |
 | 17 | `Admin\NetworkScreen` | The Network Admin page: per-subsite last scan and counts, and "Scan all sites", one subsite at a time; no hold or delete | 1, 9, 13 |
+| 17a | `Admin\NetworkTable` (**v0.2**) | The Network Admin page's subsite table: per-subsite last scan, counts and links; reads only, no change controls | 1, 9, 13 |
 | 18 | `Admin\OrphanTable` (**v0.2**) | The read-only "No media entry" list: the view's button, progress and states; no checkbox, bulk or row action | 9, 15 |
 
 **v0.2 data:**
@@ -275,6 +276,7 @@ What v0.2 adds, all of it free. The v0.1 lines above marked "later" (the uploads
 | `src/Scan/Schedule` (**v0.2**) | F10 | administrator |
 | `src/Admin/OrphanTable` (**v0.2**) | F9 | administrator |
 | `src/Admin/NetworkScreen` (**v0.2**) | F11 | super admin |
+| `src/Admin/NetworkTable` (**v0.2**) | F11 | super admin |
 
 ## 10. Performance budget
 
