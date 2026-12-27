@@ -23,11 +23,23 @@ const REST: string[] = [
 	'/performant-unused-media/v1/items',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [];
+const ADMIN_POST: string[] = [ 'admin_post_perfum_keep_data' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
 test.describe( 'Org pain suite: our entry points', () => {
+	test( 'admin-post perfum_keep_data refuses anonymous users and requests without a valid nonce', async ( { page, requestUtils, playwright, baseURL } ) => {
+		const url = '/wp-admin/admin-post.php';
+		const anon = await playwright.request.newContext( { baseURL } );
+		const anonymous = await anon.post( url, { form: { action: 'perfum_keep_data', keep_data: '1' }, maxRedirects: 0 } );
+		expect( anonymous.status(), 'anonymous is not served' ).not.toBe( 200 );
+		const missing = await page.request.post( url, { form: { action: 'perfum_keep_data', keep_data: '1' }, maxRedirects: 0 } );
+		expect( missing.status(), 'a missing nonce is refused' ).toBe( 403 );
+		const wrong = await page.request.post( url, { form: { action: 'perfum_keep_data', keep_data: '1', _wpnonce: 'wrong' }, maxRedirects: 0 } );
+		expect( wrong.status(), 'a wrong nonce is refused' ).toBe( 403 );
+		void requestUtils;
+	} );
+
 	test.beforeAll( async ( { requestUtils } ) => {
 		await setPluginStatus( requestUtils, 'active' );
 		securityProbe( 'on' );

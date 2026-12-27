@@ -126,4 +126,48 @@ class LifecycleTest extends WP_UnitTestCase {
 			Lifecycle::stored()
 		);
 	}
+
+	public function test_keep_data_is_off_by_default() {
+		$this->assertFalse( Lifecycle::keep_data() );
+	}
+
+	public function test_keep_data_tick_and_untick_by_administrator() {
+		global $wpdb;
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( Lifecycle::KEEP_ACTION );
+		Lifecycle::save_keep_data( array( 'keep_data' => '1' ) );
+		$this->assertSame( '1', get_option( Lifecycle::KEEP_OPTION ) );
+		$this->assertTrue( Lifecycle::keep_data() );
+		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", Lifecycle::KEEP_OPTION ) ); // phpcs:ignore WordPress.DB
+		$this->assertContains( $autoload, array( 'no', 'off' ) );
+		Lifecycle::save_keep_data( array() );
+		$this->assertFalse( get_option( Lifecycle::KEEP_OPTION ) );
+	}
+
+	public function test_keep_data_wrong_nonce_changes_nothing() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_REQUEST['_wpnonce'] = 'wrong';
+		$this->expectException( \WPDieException::class );
+		try {
+			Lifecycle::save_keep_data( array( 'keep_data' => '1' ) );
+		} finally {
+			$this->assertFalse( Lifecycle::keep_data() );
+		}
+	}
+
+	public function test_keep_data_editor_changes_nothing() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( Lifecycle::KEEP_ACTION );
+		$this->expectException( \WPDieException::class );
+		try {
+			Lifecycle::save_keep_data( array( 'keep_data' => '1' ) );
+		} finally {
+			$this->assertFalse( Lifecycle::keep_data() );
+		}
+	}
+
+	public function test_keep_data_handler_is_hooked() {
+		Lifecycle::register();
+		$this->assertNotFalse( has_action( 'admin_post_perfum_keep_data' ) );
+	}
 }
