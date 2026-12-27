@@ -31,7 +31,10 @@
 				return;
 			}
 			wp.a11y.speak( root.dataset.doneText );
-			window.location.reload();
+			// Reload after the live region has had time to announce; an immediate reload drops it.
+			window.setTimeout( function () {
+				window.location.reload();
+			}, 1000 );
 		}, fail );
 	}
 
