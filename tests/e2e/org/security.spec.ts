@@ -1,5 +1,6 @@
-import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { securityProbe } from '../utils/debug-log';
+import { test, expect, type Browser, type BrowserContext } from '@wordpress/e2e-test-utils-playwright';
+import { securityProbe, wpCli } from '../utils/debug-log';
+import { submitLoginForm } from '../utils/login';
 import { setPluginStatus } from '../utils/main-flow';
 
 // Org pain suite, security (QUALITY §3, SPEC §13): every entry point of ours refuses anonymous users,
@@ -25,27 +26,89 @@ const REST: string[] = [
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [ 'admin_post_perfum_keep_data' ];
 
+// admin-post.php, the keep-data form's action (src/Lifecycle.php, #53). The option it must not change:
+const KEEP_ACTION = 'perfum_keep_data';
+const KEEP_OPTION = 'perfum_keep_data';
+const ADMIN_POST_URL = '/wp-admin/admin-post.php';
+const SUBSCRIBER = 'perfum_e2e_subscriber';
+const SUBSCRIBER_PASSWORD = 'perfum-e2e-subscriber-pass';
+
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
-test.describe( 'Org pain suite: our entry points', () => {
-	test( 'admin-post perfum_keep_data refuses anonymous users and requests without a valid nonce', async ( { page, requestUtils, playwright, baseURL } ) => {
-		const url = '/wp-admin/admin-post.php';
-		const anon = await playwright.request.newContext( { baseURL } );
-		const anonymous = await anon.post( url, { form: { action: 'perfum_keep_data', keep_data: '1' }, maxRedirects: 0 } );
-		expect( anonymous.status(), 'anonymous is not served' ).not.toBe( 200 );
-		const missing = await page.request.post( url, { form: { action: 'perfum_keep_data', keep_data: '1' }, maxRedirects: 0 } );
-		expect( missing.status(), 'a missing nonce is refused' ).toBe( 403 );
-		const wrong = await page.request.post( url, { form: { action: 'perfum_keep_data', keep_data: '1', _wpnonce: 'wrong' }, maxRedirects: 0 } );
-		expect( wrong.status(), 'a wrong nonce is refused' ).toBe( 403 );
-		void requestUtils;
-	} );
+/** The option's value, or '' when it is not set (wp option get exits non-zero for a missing option). */
+function keepOption(): string {
+	return wpCli( `option get ${ KEEP_OPTION }` ).trim();
+}
 
+/** Start each refusal from "not ticked", so a change by the refused request would show. */
+function resetKeepOption(): void {
+	wpCli( `option delete ${ KEEP_OPTION }` );
+}
+
+/** A subscriber's own logged-in context, and the nonce for the keep-data action from the probe. */
+async function subscriberContext( browser: Browser ): Promise< { context: BrowserContext; nonce: string } > {
+	const context = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+	await submitLoginForm( await context.newPage(), SUBSCRIBER, SUBSCRIBER_PASSWORD );
+	const response = await context.request.get( `/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=${ KEEP_ACTION }` );
+	const { nonce } = ( await response.json() ) as Probe;
+	return { context, nonce };
+}
+
+test.describe( 'Org pain suite: our entry points', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
 		await setPluginStatus( requestUtils, 'active' );
 		securityProbe( 'on' );
+		wpCli( `user delete ${ SUBSCRIBER } --yes` );
+		wpCli( `user create ${ SUBSCRIBER } perfum-e2e-subscriber@example.test --role=subscriber --user_pass=${ SUBSCRIBER_PASSWORD }` );
 	} );
 
-	test.afterAll( () => securityProbe( 'off' ) );
+	test.afterAll( () => {
+		securityProbe( 'off' );
+		wpCli( `user delete ${ SUBSCRIBER } --yes` );
+		resetKeepOption();
+	} );
+
+	test( 'keep-data refuses an anonymous request and leaves the option alone', async ( { playwright, baseURL } ) => {
+		resetKeepOption();
+		const anon = await playwright.request.newContext( { baseURL } );
+		const response = await anon.post( ADMIN_POST_URL, { form: { action: KEEP_ACTION, keep_data: '1' }, maxRedirects: 0 } );
+		expect( response.status(), 'anonymous is refused' ).toBe( 403 );
+		expect( keepOption(), 'the option is unchanged' ).toBe( '' );
+		await anon.dispose();
+	} );
+
+	test( 'keep-data refuses a subscriber with a valid nonce and leaves the option alone', async ( { browser } ) => {
+		resetKeepOption();
+		const { context, nonce } = await subscriberContext( browser );
+		expect( nonce, 'the probe gives the subscriber a nonce' ).not.toBe( '' );
+		const response = await context.request.post( ADMIN_POST_URL, {
+			form: { action: KEEP_ACTION, keep_data: '1', _wpnonce: nonce },
+			maxRedirects: 0,
+		} );
+		expect( response.status(), 'a subscriber without manage_options is refused' ).toBe( 403 );
+		expect( keepOption(), 'the option is unchanged' ).toBe( '' );
+		await context.close();
+	} );
+
+	test( 'keep-data refuses a missing nonce and leaves the option alone', async ( { page } ) => {
+		resetKeepOption();
+		const response = await page.request.post( ADMIN_POST_URL, {
+			form: { action: KEEP_ACTION, keep_data: '1' },
+			maxRedirects: 0,
+		} );
+		expect( response.status(), 'a missing nonce is refused' ).toBe( 403 );
+		expect( keepOption(), 'the option is unchanged' ).toBe( '' );
+	} );
+
+	test( 'keep-data refuses a wrong nonce and leaves the option alone', async ( { page } ) => {
+		resetKeepOption();
+		const response = await page.request.post( ADMIN_POST_URL, {
+			form: { action: KEEP_ACTION, keep_data: '1', _wpnonce: 'wrong' },
+			maxRedirects: 0,
+		} );
+		expect( response.status(), 'a wrong nonce is refused' ).toBe( 403 );
+		expect( keepOption(), 'the option is unchanged' ).toBe( '' );
+	} );
 
 	test( 'are the ones this spec checks', async ( { page } ) => {
 		const response = await page.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe' );
