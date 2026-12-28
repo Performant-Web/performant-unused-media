@@ -35,7 +35,8 @@ test.describe( 'Network Admin: Unused Media (F11)', () => {
 		// A clean start: an earlier scan's stored state (which may say "done") and any queued step are
 		// removed, so the page starts idle and only this test's own scan can produce the finished text.
 		wpCli( `site option delete ${ NETWORK_SCAN_OPTION }` );
-		wpCli( `cron event delete ${ NETWORK_SCAN_HOOK }` );
+		// unschedule() clears both the Action Scheduler and the WP-Cron queue, so no step survives the reset.
+		wpCli( `eval 'Performant\\UnusedMedia\\Admin\\NetworkScreen::unschedule();'` );
 	} );
 
 	test( 'the super admin scans all sites; each row links to that site and the page has no hold, restore or delete', async ( { page } ) => {
