@@ -6,7 +6,7 @@ import { mainFlow, setPluginStatus } from '../utils/main-flow';
 // uninstall, with nothing of ours in debug.log and, after uninstall, nothing with our prefix left
 // (tests/e2e/fixtures/leftovers.php). Uninstall runs uninstall.php through WP-CLI with --skip-delete:
 // the plugin's folder is this checkout, which deleting would remove. A second run ticks "Keep data"
-// (option perfum_keep_data) first: then the three tables stay and the options still go (SPEC §9 Data).
+// (option perfum_keep_data) first: then the four tables stay and the options still go (SPEC §9 Data).
 function leftovers(): string[] {
 	return JSON.parse( testsCli( 'wp eval-file wp-content/plugins/performant-unused-media/tests/e2e/fixtures/leftovers.php' ) );
 }
@@ -40,6 +40,6 @@ test.describe( 'Org pain suite: lifecycle', () => {
 
 		const left = leftovers();
 		expect( left.filter( ( name ) => ! name.startsWith( 'table:' ) ), 'only the tables are kept' ).toEqual( [] );
-		expect( left.map( ( name ) => name.replace( /^table:.*?perfum_/, '' ) ).sort() ).toEqual( [ 'deleted', 'evidence', 'results' ] );
+		expect( left.map( ( name ) => name.replace( /^table:.*?perfum_/, '' ) ).sort() ).toEqual( [ 'deleted', 'evidence', 'orphans', 'results' ] );
 	} );
 } );
