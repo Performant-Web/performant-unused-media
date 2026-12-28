@@ -129,6 +129,22 @@ class OrphanApiTest extends WP_UnitTestCase {
 		$this->assertSame( 202, $this->call( 'POST', '/orphans/scan', array( 'action' => 'resume' ) )->get_status() );
 	}
 
+	public function test_resume_refuses_a_cancelled_listing_and_a_new_start_begins_again() {
+		$this->call( 'POST', '/orphans/scan' );
+		$this->assertSame( 200, $this->call( 'POST', '/orphans/scan', array( 'action' => 'cancel' ) )->get_status() );
+
+		// The next batch turns 'cancelling' into 'cancelled' (Jobs::step); no batch runs here, so set it directly.
+		$state          = get_option( 'perfum_orphans' );
+		$state['state'] = 'cancelled';
+		update_option( 'perfum_orphans', $state, false );
+
+		$resume = $this->call( 'POST', '/orphans/scan', array( 'action' => 'resume' ) );
+		$this->assertSame( 409, $resume->get_status() );
+		$this->assertSame( 'perfum_orphans_not_failed', $resume->get_data()['code'] );
+
+		$this->assertSame( 202, $this->call( 'POST', '/orphans/scan' )->get_status() );
+	}
+
 	public function test_both_routes_need_manage_options() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		wp_get_current_user()->add_cap( 'upload_files' );
