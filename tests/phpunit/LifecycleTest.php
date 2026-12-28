@@ -123,6 +123,36 @@ class LifecycleTest extends WP_UnitTestCase {
 		$schedule->set( 'off' );
 	}
 
+	public function test_deactivate_keeps_orphans_table_and_unschedules_listing_and_activate_reschedules_it() {
+		global $wpdb;
+		Lifecycle::activate();
+		$wpdb->insert( // phpcs:ignore WordPress.DB
+			Lifecycle::table( 'orphans' ),
+			array(
+				'scan_id'  => 1,
+				'path'     => '2026/01/a.jpg',
+				'modified' => '2026-01-01 00:00:00',
+				'state'    => 'unused',
+				'places'   => '',
+			)
+		);
+		update_option( 'perfum_orphans', array( 'state' => 'running' ), false );
+		wp_schedule_single_event( time(), 'perfum_job_step', array( 'orphans' ) );
+
+		Lifecycle::deactivate();
+
+		$this->assertSame( array(), Lifecycle::verify() );
+		$this->assertSame( '1', $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Lifecycle::table( 'orphans' ) ) ); // phpcs:ignore WordPress.DB
+		$this->assertFalse( wp_next_scheduled( 'perfum_job_step', array( 'orphans' ) ) );
+		$this->assertSame( 'running', get_option( 'perfum_orphans' )['state'] );
+
+		Lifecycle::activate();
+
+		$this->assertNotFalse( wp_next_scheduled( 'perfum_job_step', array( 'orphans' ) ) );
+		wp_clear_scheduled_hook( 'perfum_job_step', array( 'orphans' ) );
+		delete_option( 'perfum_orphans' );
+	}
+
 	public function test_subsite_activation_is_per_site() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only.' );
@@ -143,9 +173,9 @@ class LifecycleTest extends WP_UnitTestCase {
 	public function test_stored_registry() {
 		$this->assertSame(
 			array(
-				'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error', 'perfum_schedule' ),
+				'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error', 'perfum_schedule', 'perfum_orphans', 'perfum_lock_orphans' ),
 				'site_options' => array( 'perfum_network_scan' ),
-				'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+				'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted', 'perfum_orphans' ),
 				'meta'         => array( '_perfum_held' ),
 			),
 			Lifecycle::stored()

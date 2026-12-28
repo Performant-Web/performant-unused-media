@@ -3,9 +3,10 @@
  * Uninstall: removes the plugin's own data, per site, as SPEC §9 Data and §14 say. It never deletes a media
  * file or entry: held files only lose their flag.
  *
- * Always removed: the options (the automatic scan's interval too), any scheduled step or automatic scan,
- * and once per network the network scan's state and step. Removed unless that site's "Keep data" option
- * (`perfum_keep_data`) is '1': the three tables and the `_perfum_held` meta.
+ * Always removed: the options (the automatic scan's interval and the file listing's state and lock too), any
+ * scheduled step or automatic scan, and once per network the network scan's state and step. Removed unless
+ * that site's "Keep data" option (`perfum_keep_data`) is '1': the four tables (the file listing's too) and
+ * the `_perfum_held` meta. The listed files themselves are never touched.
  *
  * It does not load the plugin, so it lists the stored names itself; UninstallTest checks that they equal
  * Lifecycle::stored().
@@ -21,9 +22,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 $perfum_stored = array(
-	'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error', 'perfum_schedule' ),
+	'options'      => array( 'perfum_scan', 'perfum_lock_scan', 'perfum_keep_data', 'perfum_db_version', 'perfum_install_error', 'perfum_schedule', 'perfum_orphans', 'perfum_lock_orphans' ),
 	'site_options' => array( 'perfum_network_scan' ),
-	'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted' ),
+	'tables'       => array( 'perfum_results', 'perfum_evidence', 'perfum_deleted', 'perfum_orphans' ),
 	'meta'         => array( '_perfum_held' ),
 );
 
