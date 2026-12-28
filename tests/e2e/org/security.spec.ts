@@ -9,7 +9,7 @@ import { setPluginStatus } from '../utils/main-flow';
 // refusals: anonymous, a subscriber with their own valid nonce, and the administrator with a missing
 // or wrong one. tests/e2e/fixtures/security-probe.php lists our hooks and routes, and gives a user's
 // own nonce for an action (`nonce_for`).
-// The namespace index is core's own and public; the routes are ours (src/Api.php, #23, #46, #51). Each needs a
+// The namespace index is core's own and public; the routes are ours (src/Api.php, #23, #46, #51, #133). Each needs a
 // nonce and manage_options, and ApiTest::test_permissions covers the refusals.
 const REST: string[] = [
 	'/performant-unused-media/v1',
@@ -18,6 +18,8 @@ const REST: string[] = [
 	'/performant-unused-media/v1/scan/resume',
 	'/performant-unused-media/v1/status',
 	'/performant-unused-media/v1/schedule',
+	'/performant-unused-media/v1/orphans/scan',
+	'/performant-unused-media/v1/orphans',
 	'/performant-unused-media/v1/hold',
 	'/performant-unused-media/v1/restore',
 	'/performant-unused-media/v1/delete',
