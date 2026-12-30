@@ -1,4 +1,5 @@
 === Performant Unused Media ===
+Contributors: performantweb
 Tags: unused media, unused images, delete unused images, media library, disk space
 Requires at least: 6.8
 Tested up to: 7.2
