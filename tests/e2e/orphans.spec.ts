@@ -1,6 +1,6 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { makeImage } from './utils/image';
-import { testsCli } from './utils/debug-log';
+import { runDueCron, testsCli, wpCli } from './utils/debug-log';
 
 const SCREEN = 'upload.php?page=performant-unused-media&tab=orphans';
 
@@ -13,6 +13,12 @@ test( 'lists a file with no media entry and offers no action on it', async ( { a
 
 	await admin.visitAdminPage( SCREEN );
 	await Promise.all( [ page.waitForEvent( 'load' ), page.getByRole( 'button', { name: /^(Find files with no media entry|List again)$/ } ).click() ] );
+	// The screen advances one step per 5 s poll, about 47 s for the whole listing on a quiet machine: too close to the
+	// wait below on a slow runner (nightly #159). Run the due steps as WP-Cron would, so it ends when the job does.
+	await expect.poll( () => {
+		runDueCron();
+		return wpCli( 'option pluck perfum_orphans state' ).trim();
+	}, { timeout: 60_000, intervals: [ 1_000 ] } ).toBe( 'done' );
 	await expect( page.locator( '#perfum-orphans[data-polling="0"] table.wp-list-table' ) ).toBeVisible( { timeout: 60_000 } );
 
 	const row = page.locator( 'tbody tr', { hasText: 'perfum-orphan-placed.png' } );
